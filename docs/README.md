@@ -12,6 +12,7 @@ consumption and the PV forecast.
 | [Dashboard card](dashboard.md) | The bundled card: views, sizing, YAML dashboards. |
 | [How the optimizer works](optimizer.md) | The planning algorithm, what export and curtailed PV are worth, and how the savings are estimated. |
 | [EV charging, evcc and other controllers](ev-charging.md) | Keeping a wallbox out of the consumption forecast, sharing the battery with evcc, planned EV sessions and the grid import limit. |
+| [Away mode](away-mode.md) | Planning for an empty house while you are away, and keeping the absence out of the learned forecast. |
 | [Price bridges](price-bridges.md) | Publishing the price curve of integrations the pilot cannot read directly (official Nord Pool and Tibber, Belgian prices) as a sensor it can. |
 | [Troubleshooting & FAQ](troubleshooting.md) | Diagnostics, what each plan status and warning means, and why the plan does what it does. |
 | [Examples](examples/README.md) | Ready-to-use control scripts for specific battery and inverter combinations. |

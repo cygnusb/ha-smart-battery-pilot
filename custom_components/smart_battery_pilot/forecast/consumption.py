@@ -21,7 +21,7 @@ by the coordinator; this module itself has no HA dependencies.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import logging
@@ -44,6 +44,24 @@ MIN_HOLDOUT_SAMPLES = HOLDOUT_DAYS * 24 // 2
 MODEL_RIDGE = "ridge_regression"
 MODEL_PROFILE = "hourly_profile"
 MODEL_DEFAULT = "default"
+# Models for the forecast while the household is away.
+MODEL_AWAY_PROFILE = "away_profile"
+MODEL_BASE_LOAD = "base_load"
+
+# The base load is what the house draws when nobody is using anything: the
+# small hours, over the recent weeks so a new appliance or a changed standby
+# draw shows up quickly.
+BASE_LOAD_HOURS = range(1, 5)
+BASE_LOAD_DAYS = 14
+# Fewer night samples than this make the median a guess; the lower quartile of
+# all samples is the fallback.
+MIN_BASE_LOAD_SAMPLES = 10
+# An absence follows its own pattern (a fridge cycle, a timer), but a day of
+# samples is the least that can show one. Below this the base load answers.
+MIN_AWAY_SAMPLES = 24
+# Away consumption drifts quickly (the heating is turned down, a freezer
+# defrosts), so the newest day counts twice as much as the day before.
+AWAY_HALF_LIFE_DAYS = 1.0
 
 Profile = dict[tuple[int, int], float]
 HEATING_BASE_TEMP = 15.0  # °C, below this heating demand kicks in
@@ -105,18 +123,28 @@ def _solve(matrix: list[list[float]], rhs: list[float]) -> list[float]:
     return x
 
 
-def _drop_implausible(samples: list[TrainingSample]) -> list[TrainingSample]:
+def _implausible_floor(samples: list[TrainingSample]) -> float:
+    """Hourly kWh at or below which a sample is a dropout, 0.0 without data."""
+    usable = [s.kwh for s in samples if s.kwh is not None and s.kwh > 0]
+    if not usable:
+        return 0.0
+    return IMPLAUSIBLE_FRACTION * statistics.median(usable)
+
+
+def _drop_implausible(
+    samples: Sequence[TrainingSample], floor: float | None = None
+) -> list[TrainingSample]:
     """Keep only samples that could plausibly be a real household hour.
 
     The threshold is relative to the household's own median rather than a
     fixed wattage, so a one-room flat and a heat-pump house are judged on
-    their own scale. Exact zeroes go regardless of the median.
+    their own scale. Exact zeroes go regardless of the median. A ``floor``
+    given by the caller replaces the one taken from these samples: away
+    samples are judged by the household's normal consumption, not their own.
     """
-    usable = [s for s in samples if s.kwh is not None and s.kwh > 0]
-    if not usable:
-        return []
-    floor = IMPLAUSIBLE_FRACTION * statistics.median(s.kwh for s in usable)
-    kept = [s for s in usable if s.kwh > floor]
+    if floor is None:
+        floor = _implausible_floor(list(samples))
+    kept = [s for s in samples if s.kwh is not None and s.kwh > 0 and s.kwh > floor]
     dropped = len(samples) - len(kept)
     if dropped:
         _LOGGER.debug(
@@ -127,6 +155,39 @@ def _drop_implausible(samples: list[TrainingSample]) -> list[TrainingSample]:
             floor,
         )
     return kept
+
+
+def _base_load(samples: list[TrainingSample]) -> float | None:
+    """The night-time floor of the household, None without any samples.
+
+    Median of the small hours over the last two weeks; with too few of those,
+    the lower quartile of everything, which sits close to the same floor.
+    """
+    if not samples:
+        return None
+    newest = max(s.start for s in samples)
+    cutoff = newest - timedelta(days=BASE_LOAD_DAYS)
+    night = [s.kwh for s in samples if s.start > cutoff and s.start.hour in BASE_LOAD_HOURS]
+    if len(night) >= MIN_BASE_LOAD_SAMPLES:
+        return statistics.median(night)
+    if len(samples) < 2:
+        return samples[0].kwh
+    return statistics.quantiles([s.kwh for s in samples], n=4)[0]
+
+
+def _fit_away_profile(samples: list[TrainingSample]) -> dict[int, float]:
+    """Exponentially weighted mean per hour of day, newest absence day first."""
+    if not samples:
+        return {}
+    latest = max(s.start for s in samples)
+    sums: dict[int, float] = {}
+    weights: dict[int, float] = {}
+    for s in samples:
+        age_days = (latest - s.start).total_seconds() / 86400.0
+        w = 0.5 ** (age_days / AWAY_HALF_LIFE_DAYS)
+        sums[s.start.hour] = sums.get(s.start.hour, 0.0) + w * s.kwh
+        weights[s.start.hour] = weights.get(s.start.hour, 0.0) + w
+    return {hour: sums[hour] / weights[hour] for hour in sums}
 
 
 def _fit_profile(samples: list[TrainingSample]) -> Profile:
@@ -230,6 +291,11 @@ class ConsumptionForecaster:
         # Set only when the profile beat a fitted ridge on the holdout.
         self._profile_selected = False
         self._holdout_mae: dict[str, float] | None = None
+        # Set by the coordinator while the household is away; not persisted.
+        self.away = False
+        self._base_load_kwh: float | None = None
+        # Empty unless at least MIN_AWAY_SAMPLES hours stand behind it.
+        self._away_profile: dict[int, float] = {}
 
     @property
     def _active_weights(self) -> list[float] | None:
@@ -256,9 +322,37 @@ class ConsumptionForecaster:
     def sample_count(self) -> int:
         return self._sample_count
 
+    @property
+    def base_load_kwh(self) -> float:
+        """Night-time floor in kWh per hour, the mean before one is learned."""
+        return self._base_load_kwh if self._base_load_kwh is not None else self._mean_kwh
+
+    @property
+    def away_profile(self) -> dict[int, float]:
+        """kWh per hour by hour of day for the running absence, if learned."""
+        return dict(self._away_profile)
+
+    def clear_away_profile(self) -> None:
+        """Forget the profile of an absence; it must not outlive that absence.
+
+        The next one starts from the base load, even when no retrain ran in
+        between.
+        """
+        self._away_profile = {}
+
+    @property
+    def away_model(self) -> str:
+        """The model that answers `predict_kwh` while away."""
+        return MODEL_AWAY_PROFILE if self._away_profile else MODEL_BASE_LOAD
+
     # --- training -----------------------------------------------------------
 
-    def train(self, samples: list[TrainingSample], require_temperature: bool = False) -> None:
+    def train(
+        self,
+        samples: list[TrainingSample],
+        require_temperature: bool = False,
+        away_samples: Sequence[TrainingSample] = (),
+    ) -> None:
         """Fit profile and (if enough data) the ridge regression model.
 
         ``require_temperature`` (heat-pump households) enables the heating-demand
@@ -268,11 +362,23 @@ class ConsumptionForecaster:
         With enough history to hold the most recent two weeks back, the model
         that forecast those two weeks better is the one used for prediction.
         Both are then fitted on all samples either way.
+
+        ``samples`` are normal days only; ``away_samples`` are the hours of a
+        running absence and feed nothing but the away profile. Without any
+        normal samples the normal model is left exactly as it was: an absence
+        that covers the whole recent history is no reason to forget it.
         """
+        # Judged by the normal consumption, so that an absence cannot lower
+        # its own bar.
+        floor = _implausible_floor(samples)
         samples = _drop_implausible(samples)
-        self._sample_count = len(samples)
+        away = _drop_implausible(away_samples, floor)
+        self._away_profile = _fit_away_profile(away) if len(away) >= MIN_AWAY_SAMPLES else {}
         if not samples:
             return
+
+        self._sample_count = len(samples)
+        self._base_load_kwh = _base_load(samples)
 
         self._mean_kwh = sum(s.kwh for s in samples) / len(samples)
         self._profile = _fit_profile(samples)
@@ -315,7 +421,15 @@ class ConsumptionForecaster:
     # --- prediction -----------------------------------------------------------
 
     def predict_kwh(self, start: datetime, hours: float, temperature: float | None = None) -> float:
-        """Predict consumption in kWh for a slot of `hours` starting at `start`."""
+        """Predict consumption in kWh for a slot of `hours` starting at `start`.
+
+        While ``away`` the temperature plays no part: the house is not heated
+        for anyone, so the away profile or the base load answers.
+        """
+        if self.away:
+            if self._away_profile:
+                return self._away_profile.get(start.hour, self.base_load_kwh) * hours
+            return self.base_load_kwh * hours
         weights = self._active_weights
         if weights is not None:
             per_hour = _ridge_kwh_per_hour(weights, self._uses_temperature, start, temperature)
@@ -334,6 +448,8 @@ class ConsumptionForecaster:
             "sample_count": self._sample_count,
             "selected_model": self.model_type,
             "holdout_mae": self.holdout_mae,
+            "base_load_kwh": self._base_load_kwh,
+            "away_profile": {str(hour): v for hour, v in self._away_profile.items()},
         }
 
     @classmethod
@@ -364,4 +480,9 @@ class ConsumptionForecaster:
         # keeps forecasting with the ridge until the next training run.
         forecaster._profile_selected = data.get("selected_model") == MODEL_PROFILE
         forecaster._holdout_mae = _valid_errors(data.get("holdout_mae"))
+        # Stores from before away mode have neither field.
+        forecaster._base_load_kwh = data.get("base_load_kwh")
+        forecaster._away_profile = {
+            int(hour): v for hour, v in (data.get("away_profile") or {}).items()
+        }
         return forecaster

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import logging
 from pathlib import Path
@@ -12,8 +12,11 @@ import pytest
 
 import smart_battery_pilot
 from smart_battery_pilot.const import ACTION_AUTO, ACTION_CHARGE, ACTION_EXPORT, ACTION_IDLE
+from smart_battery_pilot.forecast.away import AwayPeriod
 from smart_battery_pilot.health import (
     ALL_CHECKS,
+    CHECK_AWAY_NORMAL,
+    CHECK_AWAY_SHORT,
     CHECK_CAPACITY,
     CHECK_CAPTURE,
     CHECK_CHARGE,
@@ -733,3 +736,94 @@ def test_pv_then_a_discharge_below_the_reserve_fires():
     monitor = HealthMonitor()
     _below_reserve(monitor, [20.0, 23.0, 26.0, 23.0, 20.0])
     assert monitor.issues(enabled=True, dry_run=False)[CHECK_RESERVE]["actual_kwh"] == "0.6"
+
+
+# --- the Away switch ------------------------------------------------------------
+
+
+def _away(day: int, hours: float) -> AwayPeriod:
+    start = START.replace(day=day, hour=9)
+    return AwayPeriod(start=start, end=start + timedelta(hours=hours))
+
+
+def _issue(monitor: HealthMonitor, check: str) -> dict[str, str] | None:
+    return monitor.issues(enabled=True, dry_run=False).get(check)
+
+
+def test_three_short_away_periods_in_a_week_raise():
+    monitor = HealthMonitor()
+    monitor.away_periods([_away(1, 9), _away(2, 9), _away(3, 9)], START.replace(day=4))
+    assert _issue(monitor, CHECK_AWAY_SHORT) == {"count": "3"}
+
+
+def test_a_day_trip_and_a_weekend_do_not_raise():
+    monitor = HealthMonitor()
+    monitor.away_periods([_away(1, 10), _away(2, 50)], START.replace(day=5))
+    assert CHECK_AWAY_SHORT not in _shown(monitor)
+
+
+def test_a_running_period_is_not_counted():
+    monitor = HealthMonitor()
+    running = AwayPeriod(start=START.replace(day=3), end=None)
+    monitor.away_periods([_away(1, 9), _away(2, 9), running], START.replace(day=4))
+    assert CHECK_AWAY_SHORT not in _shown(monitor)
+
+
+def test_short_periods_older_than_a_week_clear_the_repair():
+    monitor = HealthMonitor()
+    periods = [_away(1, 9), _away(2, 9), _away(3, 9)]
+    monitor.away_periods(periods, START.replace(day=4))
+    assert CHECK_AWAY_SHORT in _shown(monitor)
+    monitor.away_periods(periods, START.replace(day=4) + timedelta(days=8))
+    assert CHECK_AWAY_SHORT not in _shown(monitor)
+
+
+def test_two_normal_days_while_away_raise():
+    monitor = HealthMonitor()
+    monitor.away_days(True, [(date(2026, 6, 1), 9.0), (date(2026, 6, 2), 9.5)], 10.0)
+    assert _issue(monitor, CHECK_AWAY_NORMAL) == {"kwh": "9.5", "typical_kwh": "10.0"}
+
+
+def test_one_normal_day_is_not_enough():
+    monitor = HealthMonitor()
+    monitor.away_days(True, [(date(2026, 6, 1), 9.0)], 10.0)
+    assert CHECK_AWAY_NORMAL not in _shown(monitor)
+    monitor.away_days(True, [(date(2026, 6, 1), 3.0), (date(2026, 6, 2), 9.0)], 10.0)
+    assert CHECK_AWAY_NORMAL not in _shown(monitor)
+
+
+def test_days_not_consecutive_do_not_raise():
+    monitor = HealthMonitor()
+    monitor.away_days(True, [(date(2026, 6, 1), 9.0), (date(2026, 6, 3), 9.5)], 10.0)
+    assert CHECK_AWAY_NORMAL not in _shown(monitor)
+
+
+def test_a_quiet_day_or_switching_off_clears_away_normal():
+    monitor = HealthMonitor()
+    days = [(date(2026, 6, 1), 9.0), (date(2026, 6, 2), 9.5)]
+    monitor.away_days(True, days, 10.0)
+    assert CHECK_AWAY_NORMAL in _shown(monitor)
+    monitor.away_days(True, [*days, (date(2026, 6, 3), 3.0)], 10.0)
+    assert CHECK_AWAY_NORMAL not in _shown(monitor)
+    monitor.away_days(True, days, 10.0)
+    assert CHECK_AWAY_NORMAL in _shown(monitor)
+    monitor.away_days(False, [], 10.0)
+    assert CHECK_AWAY_NORMAL not in _shown(monitor)
+
+
+def test_without_a_typical_day_a_raised_away_normal_stays():
+    monitor = HealthMonitor()
+    days = [(date(2026, 6, 1), 9.0), (date(2026, 6, 2), 9.5)]
+    monitor.away_days(True, days, 10.0)
+    monitor.away_days(True, days, None)
+    monitor.away_days(True, [], 10.0)
+    assert CHECK_AWAY_NORMAL in _shown(monitor)
+
+
+def test_away_checks_show_in_dry_run():
+    monitor = HealthMonitor()
+    monitor.away_periods([_away(1, 9), _away(2, 9), _away(3, 9)], START.replace(day=4))
+    monitor.away_days(True, [(date(2026, 6, 1), 9.0), (date(2026, 6, 2), 9.5)], 10.0)
+    shown = monitor.issues(enabled=True, dry_run=True)
+    assert CHECK_AWAY_SHORT in shown
+    assert CHECK_AWAY_NORMAL in shown

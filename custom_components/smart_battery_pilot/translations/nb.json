@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Testkjøring"
+      },
+      "away": {
+        "name": "Borte"
       }
     },
     "binary_sensor": {
@@ -461,6 +464,14 @@
     "reserve_not_enforced": {
       "title": "Batteriet lades ut under reservekapasiteten",
       "description": "I automatiske perioder ga det {actual_kwh} kWh under reserven på {reserve} %. Ingenting holder batteriet der, men planen regner med det.\n\nLa auto- og hvile-skriptet skrive `reserve_soc` inn i vekselretterens egen minimum-SOC, eller slå på \"Sperr utlading ved reserven (reserveløsning)\" i innstillingene. Meldingen forsvinner når reserven har holdt i en time, eller når reserveløsningen er slått på."
+    },
+    "away_short": {
+      "title": "Borte-bryteren brukes til korte fravær",
+      "description": "Borte-bryteren var på i mindre enn 12 timer {count} ganger de siste 7 dagene. Den er ment for fravær på en dag eller mer: timene den er på holdes utenfor det lærte forbruket, og mens den er på planlegger piloten for et tomt hus.\n\nSlå den bare på når ingen har vært hjemme på en dag, eller alle er langt unna. Dokumentasjonen har en eksempelautomasjon."
+    },
+    "away_normal": {
+      "title": "Borte er på, men huset bruker strøm som vanlig",
+      "description": "Borte-bryteren er på, men huset brukte {kwh} kWh den siste dagen, nær en typisk dag ({typical_kwh} kWh). Mens den er på, planlegger piloten for et tomt hus, og disse dagene holdes utenfor det lærte forbruket.\n\nHvis du er tilbake, slå bryteren av og sjekk automasjonen som skulle ha gjort det."
     }
   }
 }

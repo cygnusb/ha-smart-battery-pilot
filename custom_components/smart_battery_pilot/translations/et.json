@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Testkäivitus"
+      },
+      "away": {
+        "name": "Eemal"
       }
     },
     "binary_sensor": {
@@ -461,6 +464,14 @@
     "reserve_not_enforced": {
       "title": "Aku tühjeneb alla varureservi",
       "description": "Automaatperioodidel andis see {actual_kwh} kWh alla {reserve} % reservi. Miski ei hoia akut seal, kuid plaan eeldab seda.\n\nLase automaat- ja ooteskriptil kirjutada `reserve_soc` inverteri enda minimaalsesse SOC-i või lülita seadetes sisse \"Keela tühjendamine reservi juures (varuvariant)\". Teade kaob, kui reserv on tund aega püsinud või kui varuvariant on sees."
+    },
+    "away_short": {
+      "title": "Eemal-lülitit on kasutusel lühikeste äraolekute jaoks",
+      "description": "Eemal-lüliti oli viimase 7 päeva jooksul {count} korda sees alla 12 tunni. See on mõeldud vähemalt ühepäevastele äraolekutele: tunnid, mil see on sees, jäetakse õpitud tarbimisest välja ning sees olles planeerib pilot tühja maja jaoks.\n\nLülita see sisse ainult siis, kui kodus pole päev otsa kedagi olnud või kõik on kaugel. Dokumentatsioonis on näidisautomatsioon."
+    },
+    "away_normal": {
+      "title": "Eemal on sees, aga maja tarbib nagu tavaliselt",
+      "description": "Eemal-lüliti on sees, kuid maja tarbis viimasel päeval {kwh} kWh, mis on tavalise päeva lähedal ({typical_kwh} kWh). Sees olles planeerib pilot tühja maja jaoks ning need päevad jäetakse õpitud tarbimisest välja.\n\nKui oled tagasi, lülita lüliti välja ja kontrolli automatsiooni, mis pidi seda tegema."
     }
   }
 }

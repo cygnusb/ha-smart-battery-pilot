@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Testmodus (Dry Run)"
+      },
+      "away": {
+        "name": "Abwesend"
       }
     },
     "binary_sensor": {
@@ -461,6 +464,14 @@
     "reserve_not_enforced": {
       "title": "Die Batterie entlädt unter die Notstrom-Reserve",
       "description": "In Auto-Slots gab sie {actual_kwh} kWh unterhalb der Reserve von {reserve} % ab. Nichts hält die Batterie dort, der Plan geht aber davon aus.\n\nLass das Auto- und das Idle-Skript `reserve_soc` in den Mindest-SOC des Wechselrichters schreiben, oder schalte in den Optionen \"Entladen an der Reserve sperren (Rückfall)\" ein. Die Meldung verschwindet, sobald die Reserve eine Stunde lang hält oder der Rückfall eingeschaltet ist."
+    },
+    "away_short": {
+      "title": "Der Abwesenheits-Schalter wird für kurze Abwesenheiten genutzt",
+      "description": "Der Abwesenheits-Schalter war in den letzten 7 Tagen {count}-mal weniger als 12 Stunden an. Er ist für Abwesenheiten von einem Tag oder länger gedacht: Die Stunden, in denen er an ist, bleiben aus dem gelernten Verbrauch heraus, und solange er an ist, plant der Pilot für ein leeres Haus.\n\nSchalte ihn nur ein, wenn einen Tag lang niemand zu Hause war oder alle weit weg sind. Die Dokumentation enthält eine Beispiel-Automation."
+    },
+    "away_normal": {
+      "title": "Abwesenheit ist an, aber das Haus verbraucht wie sonst",
+      "description": "Der Abwesenheits-Schalter ist an, aber das Haus hat am letzten Tag {kwh} kWh verbraucht, nahe an einem typischen Tag ({typical_kwh} kWh). Solange er an ist, plant der Pilot für ein leeres Haus, und diese Tage bleiben aus dem gelernten Verbrauch heraus.\n\nWenn du zurück bist, schalte den Schalter aus und prüfe die Automation, die das hätte tun sollen."
     }
   }
 }

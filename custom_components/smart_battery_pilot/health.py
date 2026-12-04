@@ -11,14 +11,15 @@ No Home Assistant imports, like the optimizer.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from itertools import pairwise
 import logging
 from typing import Any
 
 from .const import ACTION_AUTO, ACTION_CHARGE, ACTION_EXPORT, ACTION_IDLE
+from .forecast.away import AwayPeriod
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,6 +35,8 @@ CHECK_EXPORT = "export_ineffective"
 CHECK_COVER = "auto_not_covering"
 CHECK_CAPTURE = "auto_not_capturing"
 CHECK_RESERVE = "reserve_not_enforced"
+CHECK_AWAY_SHORT = "away_short"
+CHECK_AWAY_NORMAL = "away_normal"
 
 ALL_CHECKS = (
     CHECK_SCRIPT_FAILING,
@@ -48,11 +51,29 @@ ALL_CHECKS = (
     CHECK_COVER,
     CHECK_CAPTURE,
     CHECK_RESERVE,
+    CHECK_AWAY_SHORT,
+    CHECK_AWAY_NORMAL,
 )
 # These say something about the sensors or the plan, so they hold in dry-run too.
 _WITHOUT_STEERING = frozenset(
-    {CHECK_PLAN_INVALID, CHECK_SOC_FROZEN, CHECK_PV_REMAINING, CHECK_CAPACITY}
+    {
+        CHECK_PLAN_INVALID,
+        CHECK_SOC_FROZEN,
+        CHECK_PV_REMAINING,
+        CHECK_CAPACITY,
+        CHECK_AWAY_SHORT,
+        CHECK_AWAY_NORMAL,
+    }
 )
+
+# The Away switch is meant for absences of a day or more. Several short ones in
+# a week mean it is used as a presence toggle, which skews the learned load.
+AWAY_SHORT_HOURS = 12
+AWAY_SHORT_WINDOW = timedelta(days=7)
+AWAY_SHORT_COUNT = 3
+# A day at this share of a typical day or more does not look like an empty house.
+AWAY_NORMAL_SHARE = 0.7
+AWAY_NORMAL_DAYS = 2
 
 STRIKES = 3  # days (or capacity windows) in a row before a check fires
 HISTORY_DAYS = 7  # daily verdicts kept for the diagnostics
@@ -393,6 +414,50 @@ class HealthMonitor:
             self._invalid_since = now
         if now - self._invalid_since >= PLAN_INVALID_AFTER:
             self._raise(CHECK_PLAN_INVALID, {"error": error})
+
+    def away_periods(self, periods: Sequence[AwayPeriod], now: datetime) -> None:
+        """Called with the Away history: many short closed periods in a week."""
+        short = sum(
+            1
+            for period in periods
+            if period.end is not None
+            and period.end >= now - AWAY_SHORT_WINDOW
+            and period.end - period.start < timedelta(hours=AWAY_SHORT_HOURS)
+        )
+        if short >= AWAY_SHORT_COUNT:
+            self._raise(CHECK_AWAY_SHORT, {"count": str(short)})
+        else:
+            self._clear(CHECK_AWAY_SHORT)
+
+    def away_days(
+        self,
+        away: bool,
+        days: Sequence[tuple[date, float]],
+        typical_kwh: float | None,
+    ) -> None:
+        """Called with the daily totals of the Away days: a house that consumes
+        like a typical day is not empty. Without a typical day or a finished
+        day there is nothing to judge, so a raised check stays as it is."""
+        if not away:
+            self._clear(CHECK_AWAY_NORMAL)
+            return
+        if not typical_kwh or not days:
+            return
+        threshold = AWAY_NORMAL_SHARE * typical_kwh
+        last = days[-1]
+        if last[1] < threshold:
+            self._clear(CHECK_AWAY_NORMAL)
+            return
+        recent = days[-AWAY_NORMAL_DAYS:]
+        if (
+            len(recent) == AWAY_NORMAL_DAYS
+            and (recent[1][0] - recent[0][0]).days == 1
+            and recent[0][1] >= threshold
+        ):
+            self._raise(
+                CHECK_AWAY_NORMAL,
+                {"kwh": _kwh(last[1]), "typical_kwh": _kwh(typical_kwh)},
+            )
 
     def script_result(self, action: str, entity_id: str | None, success: bool) -> None:
         """Failures count per action: a failed charge falls back to a working

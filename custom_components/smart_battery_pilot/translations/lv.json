@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Testa palaišana"
+      },
+      "away": {
+        "name": "Prombūtnē"
       }
     },
     "binary_sensor": {
@@ -461,6 +464,14 @@
     "reserve_not_enforced": {
       "title": "Akumulators izlādējas zem rezerves līmeņa",
       "description": "Automātiskajos periodos tas atdeva {actual_kwh} kWh zem {reserve} % rezerves. Nekas to tur neuztur, lai gan plāns uz to paļaujas.\n\nĻauj automātiskajam un gaidīšanas skriptam ierakstīt `reserve_soc` paša invertora minimālajā SOC vai iestatījumos ieslēdz \"Bloķēt izlādi pie rezerves (rezerves variants)\". Paziņojums pazudīs, kad rezerve būs noturējusies stundu vai kad rezerves variants būs ieslēgts."
+    },
+    "away_short": {
+      "title": "Prombūtnes slēdzi izmanto īsām prombūtnēm",
+      "description": "Prombūtnes slēdzis pēdējās 7 dienās {count} reizes bija ieslēgts mazāk nekā 12 stundas. Tas paredzēts prombūtnei no vienas dienas: stundas, kad tas ir ieslēgts, netiek ņemtas vērā apgūtajā patēriņā, un, kamēr tas ir ieslēgts, pilots plāno tukšai mājai.\n\nIeslēdziet to tikai tad, kad dienu neviens nav bijis mājās vai visi ir tālu. Dokumentācijā ir automatizācijas piemērs."
+    },
+    "away_normal": {
+      "title": "Prombūtne ir ieslēgta, bet māja patērē kā parasti",
+      "description": "Prombūtnes slēdzis ir ieslēgts, bet māja pēdējā dienā patērēja {kwh} kWh, tuvu parastai dienai ({typical_kwh} kWh). Kamēr tas ir ieslēgts, pilots plāno tukšai mājai, un šīs dienas netiek ņemtas vērā apgūtajā patēriņā.\n\nJa esat atpakaļ, izslēdziet slēdzi un pārbaudiet automatizāciju, kurai tas bija jāizdara."
     }
   }
 }

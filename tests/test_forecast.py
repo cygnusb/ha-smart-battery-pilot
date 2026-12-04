@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 import math
+import statistics
 
 import pytest
 
@@ -368,3 +369,181 @@ def test_unknown_stored_selection_is_ignored():
 
     assert restored.model_type == "ridge_regression"
     assert restored.holdout_mae is None
+
+
+# --- away mode: base load and away profile -----------------------------------------
+
+
+def _away_run(days: int, kwh_at, first_day: int = 40) -> list[TrainingSample]:
+    """Away samples on the days right after a 40-day normal history."""
+    start = datetime(2026, 4, 1, 0, 0, tzinfo=TZ) + timedelta(days=first_day)
+    return [
+        TrainingSample(start + timedelta(days=d, hours=h), kwh_at(d, h))
+        for d in range(days)
+        for h in range(24)
+    ]
+
+
+def test_base_load_is_the_median_of_night_hours_of_the_last_two_weeks():
+    samples = _history(30, lambda d, h, temp: (0.2 if d >= 16 else 0.6) if 1 <= h <= 4 else 0.5)
+    forecaster = ConsumptionForecaster()
+    forecaster.train(samples)
+
+    assert forecaster.base_load_kwh == pytest.approx(0.2)
+
+
+def test_base_load_falls_back_to_the_lower_quartile():
+    kept = [s for s in _synthetic_samples(2) if s.start.hour not in range(1, 5)]
+    forecaster = ConsumptionForecaster()
+    forecaster.train(kept)
+
+    assert forecaster.base_load_kwh == statistics.quantiles([s.kwh for s in kept], n=4)[0]
+
+
+def test_base_load_without_history_is_the_mean():
+    assert ConsumptionForecaster().base_load_kwh == 0.5
+
+
+def test_away_forecast_starts_at_base_load():
+    forecaster = ConsumptionForecaster()
+    forecaster.train(_synthetic_samples(30), away_samples=_away_run(1, lambda d, h: 0.1)[:10])
+    forecaster.away = True
+
+    for hour in (3, 14, 19):
+        when = datetime(2026, 6, 8, hour, 0, tzinfo=TZ)
+        assert forecaster.predict_kwh(when, 1.0) == pytest.approx(forecaster.base_load_kwh)
+    assert forecaster.away_model == "base_load"
+
+
+def test_away_profile_follows_the_running_absence():
+    def kwh_at(d: int, h: int) -> float:
+        if h == 14:
+            return 1.0 if d == 1 else 0.2
+        return 0.1
+
+    forecaster = ConsumptionForecaster()
+    forecaster.train(_synthetic_samples(30), away_samples=_away_run(2, kwh_at))
+    forecaster.away = True
+
+    assert forecaster.away_model == "away_profile"
+    # Ages count from the newest away sample (day 1, 23:00).
+    w1 = 0.5 ** (1 + 9 / 24)
+    w2 = 0.5 ** (9 / 24)
+    expected = (1.0 * w2 + 0.2 * w1) / (w1 + w2)
+    assert expected > 0.6
+    when = datetime(2026, 6, 8, 14, 0, tzinfo=TZ)
+    assert forecaster.predict_kwh(when, 1.0) == pytest.approx(expected)
+    assert forecaster.predict_kwh(when, 2.0) == pytest.approx(2 * expected)
+
+
+def test_clearing_the_away_profile_falls_back_to_the_base_load():
+    forecaster = ConsumptionForecaster()
+    forecaster.train(_synthetic_samples(30), away_samples=_away_run(2, lambda d, h: 0.1))
+    forecaster.away = True
+    assert forecaster.away_model == "away_profile"
+
+    forecaster.clear_away_profile()
+
+    assert forecaster.away_profile == {}
+    assert forecaster.away_model == "base_load"
+
+
+def test_away_profile_gaps_use_the_base_load():
+    away = [s for s in _away_run(2, lambda d, h: 0.1) if s.start.hour != 9]
+    forecaster = ConsumptionForecaster()
+    forecaster.train(_synthetic_samples(30), away_samples=away)
+    forecaster.away = True
+
+    assert forecaster.away_model == "away_profile"
+    nine = datetime(2026, 6, 8, 9, 0, tzinfo=TZ)
+    assert forecaster.predict_kwh(nine, 1.0) == pytest.approx(forecaster.base_load_kwh)
+
+
+def test_away_samples_use_the_normal_floor():
+    normal = _history(30, lambda d, h, temp: 1.0)
+    start = datetime(2026, 6, 1, tzinfo=TZ)
+    away = [TrainingSample(start + timedelta(hours=h), 0.01) for h in range(24)]
+    away += [TrainingSample(start + timedelta(days=1, hours=h), 0.1) for h in range(24)]
+    forecaster = ConsumptionForecaster()
+    forecaster.train(normal, away_samples=away)
+
+    assert forecaster.away_profile == {h: pytest.approx(0.1) for h in range(24)}
+    assert forecaster.away_model == "away_profile"
+
+
+def test_turning_away_off_restores_the_normal_forecast():
+    forecaster = ConsumptionForecaster()
+    forecaster.train(_synthetic_samples(30), away_samples=_away_run(2, lambda d, h: 0.1))
+    when = datetime(2026, 6, 8, 19, 0, tzinfo=TZ)
+    before = forecaster.predict_kwh(when, 1.0, temperature=5.0)
+
+    forecaster.away = True
+    assert forecaster.predict_kwh(when, 1.0, temperature=5.0) == pytest.approx(0.1)
+    forecaster.away = False
+
+    assert forecaster.predict_kwh(when, 1.0, temperature=5.0) == before
+
+
+def test_normal_model_ignores_away_samples():
+    plain = ConsumptionForecaster()
+    plain.train(_synthetic_samples(30))
+    with_away = ConsumptionForecaster()
+    with_away.train(_synthetic_samples(30), away_samples=_away_run(2, lambda d, h: 0.1))
+
+    for key in ("weights", "profile", "selected_model"):
+        assert with_away.to_dict()[key] == plain.to_dict()[key]
+
+
+def test_training_with_only_away_samples_keeps_the_normal_model():
+    forecaster = ConsumptionForecaster()
+    forecaster.train(_block_history())
+    before = forecaster.to_dict()
+
+    forecaster.train([], away_samples=_away_run(2, lambda d, h: 0.1))
+
+    after = forecaster.to_dict()
+    for key in ("weights", "profile", "mean_kwh", "sample_count", "base_load_kwh", "holdout_mae"):
+        assert after[key] == before[key]
+    assert forecaster.model_type == "hourly_profile"
+    assert forecaster.away_model == "away_profile"
+    assert len(forecaster.away_profile) == 24
+
+
+def test_after_a_return_the_ridge_forecasts_while_the_holdout_is_thin():
+    """Accepted per the spec: the days of the absence leave the holdout thin.
+
+    The profile wins with an unbroken history. With the ten days of an
+    absence missing just before the newest samples, the holdout holds too
+    little to compare on, so the ridge forecasts until the gap has left it.
+    """
+    full = _block_history(50)
+    forecaster = ConsumptionForecaster()
+    forecaster.train(full)
+    assert forecaster.model_type == "hourly_profile"
+
+    first_day = full[0].start + timedelta(days=36)
+    after_return = [s for s in full if not first_day <= s.start < first_day + timedelta(days=10)]
+    forecaster = ConsumptionForecaster()
+    forecaster.train(after_return)
+
+    assert forecaster.model_type == "ridge_regression"
+    assert forecaster.holdout_mae is None
+
+
+def test_away_state_survives_to_dict():
+    forecaster = ConsumptionForecaster()
+    forecaster.train(_synthetic_samples(30), away_samples=_away_run(2, lambda d, h: 0.1 + h / 100))
+
+    restored = ConsumptionForecaster.from_dict(forecaster.to_dict())
+
+    assert restored.base_load_kwh == forecaster.base_load_kwh
+    assert restored.away_profile == forecaster.away_profile
+    assert restored.away_model == "away_profile"
+
+    stored = forecaster.to_dict()
+    del stored["base_load_kwh"]
+    del stored["away_profile"]
+    old = ConsumptionForecaster.from_dict(stored)
+    assert old.base_load_kwh == old._mean_kwh
+    assert old.away_profile == {}
+    assert old.away_model == "base_load"

@@ -90,8 +90,8 @@ async def test_the_integration_sets_up_and_creates_its_entities(
     assert sbp_hass.services.has_service(DOMAIN, SERVICE_REPLAN)
 
     created = [eid for eid in sbp_hass.states.async_entity_ids() if "smart_battery_pilot" in eid]
-    # Twelve sensors, two switches, one binary sensor.
-    assert len(created) == 15, created
+    # Twelve sensors, three switches, one binary sensor.
+    assert len(created) == 16, created
 
 
 async def test_a_plan_is_computed_from_the_price_entity(

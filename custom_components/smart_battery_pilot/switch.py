@@ -1,4 +1,4 @@
-"""Master enable and dry-run switches."""
+"""Master enable, dry-run and away switches."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from . import SBPConfigEntry
 from .coordinator import SBPCoordinator
 from .entity import SBPEntity
+from .forecast.away import running
 
 
 async def async_setup_entry(
@@ -24,6 +25,7 @@ async def async_setup_entry(
         [
             EnabledSwitch(runtime.coordinator, runtime.executor),
             DryRunSwitch(runtime.coordinator, runtime.executor),
+            AwaySwitch(runtime.coordinator),
         ]
     )
 
@@ -87,3 +89,33 @@ class DryRunSwitch(_ExecutorSwitch):
 
     def __init__(self, coordinator: SBPCoordinator, executor) -> None:
         super().__init__(coordinator, executor, "dry_run")
+
+
+class AwaySwitch(SBPEntity, SwitchEntity, RestoreEntity):
+    """Nobody is home: the coordinator keeps these days out of the training."""
+
+    def __init__(self, coordinator: SBPCoordinator) -> None:
+        super().__init__(coordinator, "away")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        # Only "on" and "off" are authoritative. Anything else (unavailable,
+        # unknown, no state) must not end a running absence, yet the switch
+        # has to agree with the coordinator or turning it on would be a no-op.
+        if last is not None and last.state in ("on", "off"):
+            on = last.state == "on"
+        else:
+            on = running(self.coordinator.away_periods) is not None
+        self.coordinator.restore_away(on)
+        self.coordinator.async_update_listeners()
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.away
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.coordinator.async_set_away(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.coordinator.async_set_away(False)

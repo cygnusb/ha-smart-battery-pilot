@@ -188,6 +188,8 @@ The forecast model:
   also carry both errors as `model_holdout_mae`.
 * Retrained automatically every 24 h, which repeats the comparison; the model
   is persisted across restarts.
+* Hours while the Away switch is on are left out of training; see
+  [Away mode](away-mode.md).
 * Pointing the integration at a different consumption sensor starts the history
   over, so the forecast falls back to the profile until the new sensor has ~14
   days of its own — the regression is never carried over from the old one.
@@ -408,6 +410,12 @@ such as evcc holds the battery. With evcc, the plan can also leave room for
 sessions evcc has planned. Settings, the evcc setup and other wallboxes:
 [EV charging, evcc and other controllers](ev-charging.md).
 
+### Away mode
+
+Not an option but a switch, `switch.…_away`. While it is on, the pilot plans
+for an empty house and keeps those hours out of the learned consumption. How
+it works and an example automation: [Away mode](away-mode.md).
+
 ## Going live
 
 The integration starts **disabled** and in **dry-run**. How to switch it on
@@ -437,6 +445,8 @@ such as limiting charging, use *Ignore* on the message.
 | Battery doesn't cover the house | under 20 % of the measured deficit is delivered in auto slots, 3 days | Consumption, and live PV power or a slot with no forecast PV |
 | PV surplus doesn't reach the battery | under 20 % of the measured surplus arrives in auto and idle slots, 3 days | Live PV power and consumption |
 | Battery discharges below the backup reserve | 3 % of the capacity leaves in auto slots at or below the reserve, at once | A backup reserve, with the discharge block fallback off |
+| The Away switch is used for short absences | 3 periods under 12 hours within 7 days | The Away switch |
+| Away is on, but the house consumes as usual | 2 days in a row at 70 % or more of a typical day | The Away switch, consumption history |
 
 Good to know:
 
@@ -460,6 +470,9 @@ Good to know:
   nothing, and PV lifting the SOC first hides nothing. The message clears at
   the end of a day on which auto slots held the reserve for at least an hour,
   or as soon as the discharge block fallback is on.
+* **The two Away checks** look at the switch and the measured consumption, not
+  at slots, so they work in dry-run too. When each one appears and clears:
+  [Away mode](away-mode.md#repairs).
 * **Partial problems stay unreported.** A battery that takes half of the surplus
   passes. The limits are set to catch what is clearly broken.
 * The state of the checks is in the diagnostics download under `runtime.health`.

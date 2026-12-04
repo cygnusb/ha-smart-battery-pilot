@@ -26,6 +26,7 @@ nav:
   - Dashboard card: dashboard.md
   - How the optimizer works: optimizer.md
   - EV charging: ev-charging.md
+  - Away mode: away-mode.md
   - Price bridges: price-bridges.md
   - Troubleshooting & FAQ: troubleshooting.md
   - Examples:

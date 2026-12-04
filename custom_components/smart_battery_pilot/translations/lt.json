@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Bandomasis paleidimas"
+      },
+      "away": {
+        "name": "Išvykimas"
       }
     },
     "binary_sensor": {
@@ -461,6 +464,14 @@
     "reserve_not_enforced": {
       "title": "Akumuliatorius išsikrauna žemiau atsarginio rezervo",
       "description": "Automatiniais laikotarpiais jis atidavė {actual_kwh} kWh žemiau {reserve} % rezervo. Niekas jo ten nelaiko, nors planas tuo remiasi.\n\nLeiskite automatiniam ir budėjimo scenarijui įrašyti `reserve_soc` į paties inverterio mažiausią SOC arba nustatymuose įjunkite \"Blokuoti iškrovimą ties rezervu (atsarginis)\". Pranešimas dings, kai rezervas išsilaikys valandą arba kai atsarginis variantas bus įjungtas."
+    },
+    "away_short": {
+      "title": "Išvykimo jungiklis naudojamas trumpiems nebuvimams",
+      "description": "Išvykimo jungiklis per paskutines 7 dienas {count} kartus buvo įjungtas trumpiau nei 12 valandų. Jis skirtas bent vienos paros nebuvimui: valandos, kai jis įjungtas, neįtraukiamos į išmoktą suvartojimą, o kol jis įjungtas, pilotas planuoja tuščiam namui.\n\nĮjunkite jį tik tada, kai paros niekas nebuvo namie arba visi toli. Dokumentacijoje yra automatikos pavyzdys."
+    },
+    "away_normal": {
+      "title": "Išvykimas įjungtas, bet namas vartoja kaip įprastai",
+      "description": "Išvykimo jungiklis įjungtas, bet namas per paskutinę dieną sunaudojo {kwh} kWh, panašiai kaip įprastą dieną ({typical_kwh} kWh). Kol jis įjungtas, pilotas planuoja tuščiam namui, o šios dienos neįtraukiamos į išmoktą suvartojimą.\n\nJei grįžote, išjunkite jungiklį ir patikrinkite automatiką, kuri turėjo tai padaryti."
     }
   }
 }

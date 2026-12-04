@@ -162,6 +162,7 @@ and are off until you switch them on:
 | `sensor.…_configuration`                 | Active settings, incl. charge factor and backup reserve with their sources |
 | `switch.…_enabled`                       | Master switch                                |
 | `switch.…_dry_run`                       | Plan only, don't call scripts                |
+| `switch.…_away`                          | Nobody home: plan for an empty house, keep these days out of the learned consumption ([Away mode](docs/away-mode.md)) |
 | `binary_sensor.…_plan_problem`           | On when no valid plan exists                 |
 
 The three euro totals and the kWh total stay empty until **both** optional

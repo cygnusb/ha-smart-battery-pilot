@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Dry run"
+      },
+      "away": {
+        "name": "Away"
       }
     },
     "binary_sensor": {
@@ -461,6 +464,14 @@
     "reserve_not_enforced": {
       "title": "The battery discharges below the backup reserve",
       "description": "In auto slots it gave {actual_kwh} kWh below the backup reserve of {reserve} %. Nothing holds the battery there, but the plan counts on it.\n\nHave the auto and idle scripts write `reserve_soc` into the inverter's own minimum SOC, or turn on \"Block discharging at the reserve (fallback)\" in the options. The message goes away once the reserve holds for an hour, or when the fallback is on."
+    },
+    "away_short": {
+      "title": "The Away switch is used for short absences",
+      "description": "The Away switch was on for less than 12 hours {count} times in the last 7 days. It is meant for absences of a day or more: the hours it is on are left out of the learned consumption, and while it is on the pilot plans for an empty house.\n\nTurn it on only when nobody has been home for a day, or everyone is far away. The documentation has an example automation."
+    },
+    "away_normal": {
+      "title": "Away is on, but the house consumes as usual",
+      "description": "The Away switch is on, but the house used {kwh} kWh on the last day, close to a typical day ({typical_kwh} kWh). While it is on, the pilot plans for an empty house and these days are left out of the learned consumption.\n\nIf you are back, turn the switch off and check the automation that should have done it."
     }
   }
 }

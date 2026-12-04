@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Testmodus"
+      },
+      "away": {
+        "name": "Afwezig"
       }
     },
     "binary_sensor": {
@@ -461,6 +464,14 @@
     "reserve_not_enforced": {
       "title": "De batterij ontlaadt onder de noodreserve",
       "description": "In automatische periodes leverde ze {actual_kwh} kWh onder de reserve van {reserve} %. Niets houdt de batterij daar, maar het plan rekent erop.\n\nLaat het auto- en het rust-script `reserve_soc` in de minimale SOC van de omvormer schrijven, of zet \"Ontladen bij de reserve blokkeren (terugvaloptie)\" aan in de opties. De melding verdwijnt zodra de reserve een uur standhoudt, of als de terugvaloptie aan staat."
+    },
+    "away_short": {
+      "title": "De Afwezig-schakelaar wordt voor korte afwezigheid gebruikt",
+      "description": "De Afwezig-schakelaar stond de afgelopen 7 dagen {count} keer minder dan 12 uur aan. Hij is bedoeld voor afwezigheid van een dag of langer: de uren dat hij aan staat blijven buiten het geleerde verbruik, en zolang hij aan staat plant de pilot voor een leeg huis.\n\nZet hem alleen aan als er een dag niemand thuis is geweest, of iedereen ver weg is. De documentatie bevat een voorbeeldautomatisering."
+    },
+    "away_normal": {
+      "title": "Afwezig staat aan, maar het huis verbruikt als gewoonlijk",
+      "description": "De Afwezig-schakelaar staat aan, maar het huis verbruikte op de laatste dag {kwh} kWh, dicht bij een typische dag ({typical_kwh} kWh). Zolang hij aan staat plant de pilot voor een leeg huis, en deze dagen blijven buiten het geleerde verbruik.\n\nAls je terug bent, zet de schakelaar dan uit en controleer de automatisering die dat had moeten doen."
     }
   }
 }
