@@ -59,8 +59,9 @@ automation:
   integration's nearest distance is the distance of the person closest to
   home. When even that person is more than 100 km away, nobody comes back for
   dinner, and the switch goes on at once instead of after 24 hours. This
-  covers the first day of a trip. The sensor reports in metres unless you
-  changed its unit; with kilometres, use `above: 100`. A day trip further
+  covers the first day of a trip. The threshold is in the unit the sensor
+  shows: metres on a metric installation, unless you changed it. Check yours;
+  with kilometres, use `above: 100`. A day trip further
   than 100 km turns the switch on too, and three of those in a week raise
   the [short absences](#the-away-switch-is-used-for-short-absences) message.
   Leave this trigger out if that happens often.
@@ -156,7 +157,9 @@ models, the hourly profile and the regression, on the last 14 days (see
 comparison needs at least 7 days of normal hours among those 14. After an
 absence of more than a week, that takes up to a week after the return. Until
 then there is no comparison, and the regression forecasts, even if the
-profile won the comparison before. After a shorter absence the comparison runs
+profile won the comparison before. If the absence leaves less than 14 days of
+normal history in the training window, the profile forecasts instead, as on a
+new installation. After a shorter absence the comparison runs
 as usual, on the days that are left.
 
 ## Repairs
