@@ -22,8 +22,10 @@ def _at(day: int, hour: int, minute: int = 0) -> datetime:
 
 
 def _day_samples(day: date, count: int, kwh: float = 1.0) -> list[TrainingSample]:
+    # Spread the samples over the date itself so that even a 25 hour DST day
+    # stays on one date; the exact times do not matter for the totals.
     start = datetime(day.year, day.month, day.day, tzinfo=TZ)
-    return [TrainingSample(start + timedelta(hours=h), kwh) for h in range(count)]
+    return [TrainingSample(start + timedelta(minutes=57 * i), kwh) for i in range(count)]
 
 
 def test_running_finds_the_open_period():
@@ -74,10 +76,13 @@ def test_day_totals_cover_whole_days_between_the_bounds():
 
 
 def test_typical_day_counts_dst_days():
+    # Totals 24, 46 and 75 count; the 10 and 22 sample days are too patchy.
     samples = []
-    for d, count in ((1, 24), (2, 23), (3, 25), (4, 10)):
-        samples += _day_samples(date(2026, 12, d), count)
-    assert typical_day_kwh(samples) == 24.0
+    for d, count, kwh in ((1, 24, 1.0), (2, 23, 2.0), (3, 25, 3.0), (4, 10, 100.0), (5, 22, 100.0)):
+        day_samples = _day_samples(date(2026, 12, d), count, kwh)
+        assert {s.start.date() for s in day_samples} == {date(2026, 12, d)}
+        samples += day_samples
+    assert typical_day_kwh(samples) == 46.0
 
 
 def test_typical_day_without_full_days_is_none():
