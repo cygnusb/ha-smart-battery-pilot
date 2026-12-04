@@ -113,6 +113,59 @@ def test_restart_while_away_keeps_the_period_open():
     assert refreshes == []
 
 
+def test_setup_with_a_model_and_a_running_period_is_away():
+    """The flag is not stored with the model: it must be set after loading it."""
+    coord, _ = _setup()
+    model = ConsumptionForecaster()
+    model.train(_samples(NOW - 30 * DAY, 30 * 24))
+    coord._store._data = {
+        "model": model.to_dict(),
+        "away_periods": [[NOW.isoformat(), None]],
+    }
+    _run(coord.async_setup())
+
+    assert coord.away is True
+    assert coord.forecaster.away is True
+
+
+def _with_away_profile(coord):
+    coord.forecaster.train(
+        _samples(NOW - 30 * DAY, 30 * 24),
+        away_samples=_samples(NOW - 2 * DAY, 48),
+    )
+    assert coord.forecaster.away_profile
+
+
+def test_switching_on_clears_the_previous_away_profile():
+    coord, _ = _setup()
+    _with_away_profile(coord)
+
+    _run(coord.async_set_away(True, NOW))
+
+    assert coord.forecaster.away_profile == {}
+
+
+def test_switching_off_clears_the_away_profile():
+    coord, _ = _setup()
+    _run(coord.async_set_away(True, NOW))
+    _with_away_profile(coord)
+
+    _run(coord.async_set_away(False, NOW + DAY))
+
+    assert coord.forecaster.away_profile == {}
+
+
+def test_a_restore_that_changes_nothing_keeps_the_away_profile():
+    coord, _ = _setup()
+    coord._store._data = {"away_periods": [[NOW.isoformat(), None]]}
+    _run(coord.async_setup())
+    _with_away_profile(coord)
+
+    coord.restore_away(True, NOW + DAY)
+
+    assert coord.forecaster.away_profile
+
+
 def test_restored_off_closes_a_running_period_at_restore():
     coord, refreshes = _setup()
     coord._store._data = {"away_periods": [[NOW.isoformat(), None]]}

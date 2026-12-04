@@ -1380,10 +1380,12 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
         current = running(self.away_periods)
         if on and current is None:
             self.away_periods.append(AwayPeriod(now, None))
+            self.forecaster.clear_away_profile()
         elif not on and current is not None:
             self.away_periods = [
                 AwayPeriod(p.start, now) if p is current else p for p in self.away_periods
             ]
+            self.forecaster.clear_away_profile()
         self.forecaster.away = on
 
     def _sync_away_health(self, now: datetime) -> None:

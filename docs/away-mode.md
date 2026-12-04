@@ -9,7 +9,7 @@ day or more breaks this in two ways:
    charges and holds back energy for a load that does not come.
 2. **After the return** the empty days are part of the history. The hourly
    profile weighs each day with a half-life of two weeks: two weeks after the
-   return, the last holiday day still counts half as much as yesterday. The
+   return, the last holiday day still counts half as much as the newest day. The
    regression weighs every day of the training window (60 days by default)
    the same. For
    weeks the forecast runs low, and the plan buys too little cheap energy for
@@ -27,29 +27,30 @@ The switch is `switch.…_away` (*Away*; on an English installation
 or let an automation do it. It is meant for absences of a day or more: an
 evening out is part of a normal day, and the learned forecast should keep it.
 
-An automation that turns it on and off by itself:
+An automation that turns it on and off by itself. Put it into a new
+automation in YAML mode (*Settings → Automations → Create → Edit in YAML*),
+or into `automations.yaml` as a list item:
 
 ```yaml
-automation:
-  - alias: "Battery pilot: away mode"
-    triggers:
-      - trigger: numeric_state
-        entity_id: zone.home
-        below: 1
-        for: { hours: 24 }
-        id: away
-      - trigger: numeric_state
-        entity_id: sensor.home_nearest_distance  # Proximity integration, in m
-        above: 100000
-        id: away
-      - trigger: numeric_state
-        entity_id: zone.home
-        above: 0
-        id: home
-    actions:
-      - action: "switch.turn_{{ 'on' if trigger.id == 'away' else 'off' }}"
-        target:
-          entity_id: switch.smart_battery_pilot_away
+alias: "Battery pilot: away mode"
+triggers:
+  - trigger: numeric_state
+    entity_id: zone.home
+    below: 1
+    for: { hours: 24 }
+    id: away
+  - trigger: numeric_state
+    entity_id: sensor.home_nearest_distance  # Proximity integration, in m
+    above: 100000
+    id: away
+  - trigger: numeric_state
+    entity_id: zone.home
+    above: 0
+    id: home
+actions:
+  - action: "switch.turn_{{ 'on' if trigger.id == 'away' else 'off' }}"
+    target:
+      entity_id: switch.smart_battery_pilot_away
 ```
 
 * **Nobody home for 24 hours.** `zone.home` counts the persons in the home
@@ -61,7 +62,7 @@ automation:
   dinner, and the switch goes on at once instead of after 24 hours. This
   covers the first day of a trip. The threshold is in the unit the sensor
   shows: metres on a metric installation, unless you changed it. Check yours;
-  with kilometres, use `above: 100`. A day trip further
+  with kilometres, use `above: 100`; in feet, use `328084`. A day trip further
   than 100 km turns the switch on too, and three of those in a week raise
   the [short absences](#the-away-switch-is-used-for-short-absences) message.
   Leave this trigger out if that happens often.
@@ -98,8 +99,9 @@ Two fallbacks:
 * Fewer than 10 such night hours in those 14 days (gaps in the history, a new
   installation): the lower quartile of all normal hours in the training
   window, which sits close to the same floor.
-* No normal history at all: the model's average consumption per hour, which
-  is 0.5 kWh before anything was learned.
+* No normal history at all: the model's last base load. Only a model that
+  has learned nothing yet falls back to 0.5 kWh per hour. This also holds
+  when an absence covers the whole training window.
 
 ### From 24 hours on: the away profile
 
@@ -155,7 +157,7 @@ One thing takes a while. With 4 weeks of history the pilot compares its two
 models, the hourly profile and the regression, on the last 14 days (see
 [the forecast model](configuration.md#4-household-consumption)). The
 comparison needs at least 7 days of normal hours among those 14. After an
-absence of more than a week, that takes up to a week after the return. Until
+absence of a week or more, that takes up to a week after the return. Until
 then there is no comparison, and the regression forecasts, even if the
 profile won the comparison before. If the absence leaves less than 14 days of
 normal history in the training window, the profile forecasts instead, as on a
@@ -166,7 +168,7 @@ as usual, on the days that are left.
 
 Two messages under **Settings → Repairs** watch how the switch is used. Both
 also appear in dry-run, because they are about the switch, not about steering
-the battery. The pilot never turns the switch off itself: whether you are home
+the battery. Like all checks, they are hidden while the pilot is disabled. The pilot never turns the switch off itself: whether you are home
 is for you or your automation to say.
 
 ### The Away switch is used for short absences
@@ -246,9 +248,9 @@ The diagnostics download shows the state under `runtime.away`:
 |---|---|
 | `on` | Whether the switch is on. |
 | `periods` | The recorded away periods as `[start, end]`; `end` is `null` while a period runs. |
-| `model` | Which away forecast is used: `base_load` or `away_profile`. |
+| `model` | Which away forecast is used: `base_load` or `away_profile`. Only matters while `on`. |
 | `base_load_kwh` | The base load in kWh per hour. |
-| `profile` | The away profile in kWh per hour, by hour of the day. Empty until 24 usable hours are measured, and after the switch goes off. |
+| `profile` | The away profile in kWh per hour, by hour of the day. Empty until 24 usable hours are measured, and cleared whenever the switch goes on or off, so an absence never starts from the previous one's profile. |
 
 The `model_type` attribute of the plan status and consumption forecast
 sensors keeps naming the normal model while the switch is on. The forecast

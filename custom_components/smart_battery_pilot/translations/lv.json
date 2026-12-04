@@ -467,7 +467,7 @@
     },
     "away_short": {
       "title": "Prombūtnes slēdzi izmanto īsām prombūtnēm",
-      "description": "Prombūtnes slēdzis pēdējās 7 dienās {count} reizes bija ieslēgts mazāk nekā 12 stundas. Tas paredzēts prombūtnei no vienas dienas: stundas, kad tas ir ieslēgts, netiek ņemtas vērā apgūtajā patēriņā, un, kamēr tas ir ieslēgts, pilots plāno tukšai mājai.\n\nIeslēdziet to tikai tad, kad dienu neviena nav bijis mājās vai visi ir tālu. Dokumentācijā ir automatizācijas piemērs."
+      "description": "Prombūtnes slēdzis pēdējās 7 dienās {count} reizes bija ieslēgts mazāk nekā 12 stundas. Tas paredzēts prombūtnei no vienas dienas: stundas, kad tas ir ieslēgts, netiek ņemtas vērā apgūtajā patēriņā, un, kamēr tas ir ieslēgts, pilots plāno tukšai mājai.\n\nIeslēdziet to tikai tad, kad dienu neviens nav bijis mājās vai visi ir tālu. Dokumentācijā ir automatizācijas piemērs."
     },
     "away_normal": {
       "title": "Prombūtne ir ieslēgta, bet māja patērē kā parasti",

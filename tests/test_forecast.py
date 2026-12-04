@@ -436,6 +436,18 @@ def test_away_profile_follows_the_running_absence():
     assert forecaster.predict_kwh(when, 2.0) == pytest.approx(2 * expected)
 
 
+def test_clearing_the_away_profile_falls_back_to_the_base_load():
+    forecaster = ConsumptionForecaster()
+    forecaster.train(_synthetic_samples(30), away_samples=_away_run(2, lambda d, h: 0.1))
+    forecaster.away = True
+    assert forecaster.away_model == "away_profile"
+
+    forecaster.clear_away_profile()
+
+    assert forecaster.away_profile == {}
+    assert forecaster.away_model == "base_load"
+
+
 def test_away_profile_gaps_use_the_base_load():
     away = [s for s in _away_run(2, lambda d, h: 0.1) if s.start.hour != 9]
     forecaster = ConsumptionForecaster()

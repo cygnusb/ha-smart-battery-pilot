@@ -332,6 +332,14 @@ class ConsumptionForecaster:
         """kWh per hour by hour of day for the running absence, if learned."""
         return dict(self._away_profile)
 
+    def clear_away_profile(self) -> None:
+        """Forget the profile of an absence; it must not outlive that absence.
+
+        The next one starts from the base load, even when no retrain ran in
+        between.
+        """
+        self._away_profile = {}
+
     @property
     def away_model(self) -> str:
         """The model that answers `predict_kwh` while away."""
