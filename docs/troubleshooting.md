@@ -115,6 +115,11 @@ The large planned loads are usually cars, and those have their own handling:
 the wallbox is taken out of the learned consumption, and with evcc the planned
 sessions are part of the plan ([EV charging](ev-charging.md)).
 
+The opposite case has a switch: when nobody is home for a day or more, turn on
+`switch.…_away`. The pilot then plans for an empty house, learns what it draws
+while you are away, and keeps those days out of the normal forecast. See
+[Away mode](away-mode.md), with an automation that does it for you.
+
 ### My tariff bills my highest 15-minute peak. Can the pilot keep energy for it?
 
 Not by itself. The pilot plans by energy prices only, so it doesn't know that a
