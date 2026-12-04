@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 
 from . import SBPConfigEntry
 from .const import CONF_EVCC_URL
+from .forecast.away import periods_to_list
 
 # The plan can hold ~190 slots; the first day is enough to judge a plan.
 MAX_DIAGNOSTIC_SLOTS = 96
@@ -50,6 +51,13 @@ async def async_get_config_entry_diagnostics(
             "charge_rate_bands": coordinator.charge_model.bands(),
             "pilot_ledger": coordinator.pilot_ledger.to_dict(),
             "health": coordinator.health.to_dict(),
+            "away": {
+                "on": coordinator.away,
+                "periods": periods_to_list(coordinator.away_periods),
+                "model": coordinator.forecaster.away_model,
+                "base_load_kwh": coordinator.forecaster.base_load_kwh,
+                "profile": coordinator.forecaster.away_profile,
+            },
         },
         "decisions": list(executor.decisions),
     }

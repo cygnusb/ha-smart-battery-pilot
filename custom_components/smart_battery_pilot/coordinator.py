@@ -104,6 +104,16 @@ from .ev_sessions import (
     per_slot,
 )
 from .evcc import EvccError, async_fetch_plans, async_fetch_state, normalize_url
+from .forecast.away import (
+    AwayPeriod,
+    day_totals,
+    overlaps,
+    periods_from_list,
+    periods_to_list,
+    prune,
+    running,
+    typical_day_kwh,
+)
 from .forecast.charge_rate import (
     SOURCE_OFF,
     ChargeRateModel,
@@ -128,6 +138,9 @@ RETRAIN_INTERVAL = timedelta(hours=24)
 # class, say) makes every 30-minute update re-query weeks of history and log
 # the same warning, forever.
 RETRAIN_RETRY_INTERVAL = timedelta(hours=6)
+# While away the forecast learns from the absence that is running, so it
+# retrains several times a day to show it within the day.
+AWAY_RETRAIN_INTERVAL = timedelta(hours=6)
 # Price/mode samples kept for savings accounting; see _note_conditions.
 MAX_CONDITION_SAMPLES = 200
 
@@ -385,6 +398,11 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
         self.health = HealthMonitor()
         self._health_started = False
 
+        # When nobody was home, newest last; the switch entity opens and closes
+        # them. Kept here because the switch's own history is gone long before
+        # the training window is.
+        self.away_periods: list[AwayPeriod] = []
+
     # --- config helpers -------------------------------------------------------
 
     def conf(self, key: str, default: Any = None) -> Any:
@@ -430,6 +448,19 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
         if stored:
             self.last_applied = stored.get("last_applied")
             self.last_reserve_sent = stored.get("last_reserve_sent")
+            # A naive time cannot be compared with the samples; only a
+            # damaged store holds one.
+            self.away_periods = [
+                period
+                for period in periods_from_list(stored.get("away_periods"))
+                if period.start.tzinfo is not None
+                and (period.end is None or period.end.tzinfo is not None)
+            ]
+        # The first refresh runs before the switch restores its state. A
+        # period still open means the house was empty when Home Assistant
+        # stopped, so plan for that until the switch says otherwise. Set here,
+        # after the model is loaded, because the flag is not stored with it.
+        self.forecaster.away = running(self.away_periods) is not None
 
         if stored and stored.get("savings"):
             sv = stored["savings"]
@@ -1337,10 +1368,91 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             )
         return raw
 
+    # --- away -----------------------------------------------------------------------
+
+    @property
+    def away(self) -> bool:
+        """Whether the household is away: the forecast plans for an empty house."""
+        return self.forecaster.away
+
+    def _set_away_periods(self, on: bool, now: datetime) -> None:
+        """Open a period at ``now``, or close the running one there."""
+        current = running(self.away_periods)
+        if on and current is None:
+            self.away_periods.append(AwayPeriod(now, None))
+        elif not on and current is not None:
+            self.away_periods = [
+                AwayPeriod(p.start, now) if p is current else p for p in self.away_periods
+            ]
+        self.forecaster.away = on
+
+    def _sync_away_health(self, now: datetime) -> None:
+        """Hand the periods to the checks; with the switch off, the house is
+        no longer judged as empty - at once, not at the next daily retrain."""
+        self.health.away_periods(self.away_periods, now)
+        if not self.away:
+            self.health.away_days(False, [], None)
+        self.sync_health_issues()
+
+    @callback
+    def restore_away(self, on: bool, now: datetime | None = None) -> None:
+        """The switch restored its state after a restart.
+
+        A restored "off" with a period still open closes it now: when the
+        switch really went off is unknown. Training runs on its usual
+        schedule; the next refresh plans with the restored state.
+        """
+        now = now or dt_util.now()
+        self._set_away_periods(on, now)
+        self._sync_away_health(now)
+        self.schedule_persist()
+
+    async def async_set_away(self, on: bool, now: datetime | None = None) -> None:
+        """The user turned the switch: retrain and re-plan right away."""
+        if on == self.away:
+            return
+        now = now or dt_util.now()
+        self._set_away_periods(on, now)
+        # The next refresh retrains, also when the last run found nothing.
+        self._last_training = None
+        self._last_attempt = None
+        self.away_periods = prune(self.away_periods, now, self._away_keep())
+        self._sync_away_health(now)
+        await self.async_persist()
+        self.async_update_listeners()
+        await self.async_request_refresh()
+
+    def _away_keep(self) -> timedelta:
+        """How long a closed period can still touch the training window."""
+        return timedelta(days=int(self.conf(CONF_TRAINING_DAYS, DEFAULT_TRAINING_DAYS)) + 1)
+
+    def _split_away(
+        self, samples: list[TrainingSample], now: datetime
+    ) -> tuple[list[TrainingSample], list[TrainingSample]]:
+        """Normal hours, and the hours of the running absence.
+
+        An hour that touches any period is not normal; only those of the
+        running one are kept, for the away profile. Earlier absences were in
+        another season and say nothing about this one.
+        """
+        if not self.away_periods:
+            return samples, []
+        current = running(self.away_periods)
+        normal: list[TrainingSample] = []
+        away: list[TrainingSample] = []
+        for sample in samples:
+            end = sample.start + timedelta(hours=1)
+            if current is not None and overlaps(current, sample.start, end, now):
+                away.append(sample)
+            elif not any(overlaps(p, sample.start, end, now) for p in self.away_periods):
+                normal.append(sample)
+        return normal, away
+
     # --- training -----------------------------------------------------------------
 
     async def _maybe_retrain(self, now: datetime) -> None:
-        if self._last_training and now - self._last_training < RETRAIN_INTERVAL:
+        interval = AWAY_RETRAIN_INTERVAL if self.away else RETRAIN_INTERVAL
+        if self._last_training and now - self._last_training < interval:
             return
         if self._last_attempt and now - self._last_attempt < RETRAIN_RETRY_INTERVAL:
             return
@@ -1389,15 +1501,39 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             )
             return
 
+        normal, away = self._split_away(samples, now)
+        if self.away_periods:
+            _LOGGER.debug(
+                "Away periods: %d normal samples, %d of the running absence, %d dropped",
+                len(normal),
+                len(away),
+                len(samples) - len(normal) - len(away),
+            )
+
         require_temp = bool(self.conf(CONF_HAS_HEAT_PUMP, False))
-        await self.hass.async_add_executor_job(self.forecaster.train, samples, require_temp)
+        await self.hass.async_add_executor_job(self.forecaster.train, normal, require_temp, away)
         self._last_training = now
+        self.away_periods = prune(self.away_periods, now, self._away_keep())
+        current = running(self.away_periods)
+        days = (
+            day_totals(
+                away,
+                dt_util.as_local(current.start).date() + timedelta(days=1),
+                dt_util.as_local(now).date(),
+            )
+            if current is not None
+            else []
+        )
+        self.health.away_days(self.away, days, typical_day_kwh(normal))
+        self._sync_away_health(now)
         await self.async_persist()
         _LOGGER.debug(
             "Trained consumption model (%s) with %d samples",
             self.forecaster.model_type,
-            len(samples),
+            len(normal),
         )
+        if self.away:
+            _LOGGER.debug("Away forecast: %s", self.forecaster.away_model)
 
     async def _fetch_statistics(
         self, start: datetime, end: datetime, ids: list[str]
@@ -2009,6 +2145,7 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             "charge_rate": self.charge_model.to_dict(),
             "pilot_ledger": self.pilot_ledger.to_dict(),
             "health": self.health.to_dict(),
+            "away_periods": periods_to_list(self.away_periods),
             "savings": {
                 "savings_eur": self._acc_savings_eur,
                 "gross_eur": self._acc_gross_eur,
