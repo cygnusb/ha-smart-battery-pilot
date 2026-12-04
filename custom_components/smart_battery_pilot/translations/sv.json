@@ -461,6 +461,14 @@
     "reserve_not_enforced": {
       "title": "Batteriet laddar ur under reservnivån",
       "description": "I automatiska perioder gav det {actual_kwh} kWh under reserven på {reserve} %. Ingenting håller batteriet där, men planen räknar med det.\n\nLåt auto- och vilo-skriptet skriva `reserve_soc` till växelriktarens egen minsta SOC, eller slå på \"Spärra urladdning vid reserven (reservlösning)\" i inställningarna. Meddelandet försvinner när reserven har hållit i en timme, eller när reservlösningen är på."
+    },
+    "away_short": {
+      "title": "Bortaläget används för korta frånvaron",
+      "description": "Bortaläget var på i mindre än 12 timmar {count} gånger under de senaste 7 dagarna. Det är avsett för frånvaro på en dag eller mer: de timmar det är på lämnas utanför den inlärda förbrukningen, och medan det är på planerar piloten för ett tomt hus.\n\nSlå bara på det när ingen har varit hemma på en dag, eller alla är långt borta. Dokumentationen har en exempelautomation."
+    },
+    "away_normal": {
+      "title": "Borta är på, men huset förbrukar som vanligt",
+      "description": "Bortaläget är på, men huset förbrukade {kwh} kWh den senaste dagen, nära en typisk dag ({typical_kwh} kWh). Medan det är på planerar piloten för ett tomt hus, och dessa dagar lämnas utanför den inlärda förbrukningen.\n\nOm du är tillbaka, stäng av reglaget och kontrollera automationen som skulle ha gjort det."
     }
   }
 }

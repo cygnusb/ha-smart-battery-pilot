@@ -461,6 +461,14 @@
     "reserve_not_enforced": {
       "title": "Batteriet aflader under backup-reserven",
       "description": "I automatiske perioder afgav det {actual_kwh} kWh under reserven på {reserve} %. Intet holder batteriet der, men planen regner med det.\n\nLad auto- og hvile-scriptet skrive `reserve_soc` ind i vekselretterens egen minimum-SOC, eller slå \"Spær afladning ved reserven (fallback)\" til i indstillingerne. Meddelelsen forsvinder, når reserven har holdt i en time, eller når fallback er slået til."
+    },
+    "away_short": {
+      "title": "Fraværskontakten bruges til korte fravær",
+      "description": "Fraværskontakten var tændt i mindre end 12 timer {count} gange inden for de sidste 7 dage. Den er beregnet til fravær på en dag eller mere: de timer, hvor den er tændt, holdes uden for det indlærte forbrug, og mens den er tændt, planlægger piloten for et tomt hus.\n\nTænd den kun, når ingen har været hjemme i en dag, eller alle er langt væk. Dokumentationen har et eksempel på en automatisering."
+    },
+    "away_normal": {
+      "title": "Fravær er tændt, men huset bruger strøm som normalt",
+      "description": "Fraværskontakten er tændt, men huset brugte {kwh} kWh på den seneste dag, tæt på en typisk dag ({typical_kwh} kWh). Mens den er tændt, planlægger piloten for et tomt hus, og disse dage holdes uden for det indlærte forbrug.\n\nHvis du er tilbage, så sluk kontakten og tjek den automatisering, der skulle have gjort det."
     }
   }
 }
