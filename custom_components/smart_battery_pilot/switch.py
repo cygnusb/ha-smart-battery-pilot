@@ -1,4 +1,4 @@
-"""Master enable and dry-run switches."""
+"""Master enable, dry-run and away switches."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ async def async_setup_entry(
         [
             EnabledSwitch(runtime.coordinator, runtime.executor),
             DryRunSwitch(runtime.coordinator, runtime.executor),
+            AwaySwitch(runtime.coordinator),
         ]
     )
 
@@ -87,3 +88,29 @@ class DryRunSwitch(_ExecutorSwitch):
 
     def __init__(self, coordinator: SBPCoordinator, executor) -> None:
         super().__init__(coordinator, executor, "dry_run")
+
+
+class AwaySwitch(SBPEntity, SwitchEntity, RestoreEntity):
+    """Nobody is home: the coordinator keeps these days out of the training."""
+
+    def __init__(self, coordinator: SBPCoordinator) -> None:
+        super().__init__(coordinator, "away")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        # Also without a last state: a stored open period would otherwise
+        # leave the coordinator away while the switch shows off, and turning
+        # it on would be a no-op.
+        self.coordinator.restore_away(last is not None and last.state == "on")
+        self.coordinator.async_update_listeners()
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.away
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.coordinator.async_set_away(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.coordinator.async_set_away(False)

@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Dry run"
+      },
+      "away": {
+        "name": "Away"
       }
     },
     "binary_sensor": {

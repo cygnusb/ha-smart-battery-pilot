@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Testkäivitus"
+      },
+      "away": {
+        "name": "Eemal"
       }
     },
     "binary_sensor": {

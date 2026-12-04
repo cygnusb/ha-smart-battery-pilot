@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Testkjøring"
+      },
+      "away": {
+        "name": "Borte"
       }
     },
     "binary_sensor": {

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
-from smart_battery_pilot.switch import DryRunSwitch, EnabledSwitch
+from smart_battery_pilot.switch import AwaySwitch, DryRunSwitch, EnabledSwitch
 
 
 class _Coordinator:
@@ -14,6 +14,17 @@ class _Coordinator:
         self.enabled = False
         self.dry_run = True
         self.updates = 0
+        self.away = False
+        self.restored_away: list[bool] = []
+        self.set_away_calls: list[bool] = []
+
+    def restore_away(self, on: bool) -> None:
+        self.restored_away.append(on)
+        self.away = on
+
+    async def async_set_away(self, on: bool) -> None:
+        self.set_away_calls.append(on)
+        self.away = on
 
     def async_update_listeners(self) -> None:
         self.updates += 1
@@ -70,3 +81,33 @@ def test_switching_updates_every_entity_and_re_applies():
     assert coord.dry_run is False
     assert coord.updates == 1
     assert executor.applied == 1
+
+
+def test_away_restores_through_the_coordinator():
+    coord = _Coordinator()
+    switch = _restored(AwaySwitch(coord), "on")
+    asyncio.run(switch.async_added_to_hass())
+    assert coord.restored_away == [True]
+    assert coord.set_away_calls == []
+    assert switch.is_on is True
+
+
+def test_away_without_a_restored_state_restores_off():
+    """A stored open period must not leave the coordinator away while the
+    switch shows off, or turning it on would do nothing."""
+    coord = _Coordinator()
+    switch = AwaySwitch(coord)
+    asyncio.run(switch.async_added_to_hass())
+    assert coord.restored_away == [False]
+    assert coord.set_away_calls == []
+
+
+def test_away_turn_on_and_off_go_to_the_coordinator():
+    coord = _Coordinator()
+    switch = AwaySwitch(coord)
+    asyncio.run(switch.async_turn_on())
+    assert coord.set_away_calls == [True]
+    assert switch.is_on is True
+    asyncio.run(switch.async_turn_off())
+    assert coord.set_away_calls == [True, False]
+    assert switch.is_on is False

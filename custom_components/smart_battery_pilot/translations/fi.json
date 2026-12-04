@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Testiajo"
+      },
+      "away": {
+        "name": "Poissa"
       }
     },
     "binary_sensor": {

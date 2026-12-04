@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Bandomasis paleidimas"
+      },
+      "away": {
+        "name": "Išvykęs"
       }
     },
     "binary_sensor": {

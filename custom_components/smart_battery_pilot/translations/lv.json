@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Testa palaišana"
+      },
+      "away": {
+        "name": "Prombūtnē"
       }
     },
     "binary_sensor": {

@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Testkörning"
+      },
+      "away": {
+        "name": "Borta"
       }
     },
     "binary_sensor": {

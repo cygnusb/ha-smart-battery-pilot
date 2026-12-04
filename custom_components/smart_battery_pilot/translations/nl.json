@@ -395,6 +395,9 @@
       },
       "dry_run": {
         "name": "Testmodus"
+      },
+      "away": {
+        "name": "Afwezig"
       }
     },
     "binary_sensor": {
