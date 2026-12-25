@@ -94,7 +94,10 @@ depth uses the panel's full height rather than a sliver along the top edge.
 
 The card's labels, tooltip and date/time formatting follow the Home Assistant
 user's language (`hass.locale.language`, falling back to the browser language
-and finally to English). The card ships the same ten languages as the
+and finally to English). The region counts too: *English (GB)* shows 24-hour
+times and the day before the month. The *Time format* setting in the user's
+profile overrides the clock of the language. The hour labels under the chart
+always run from 00 to 23. The card ships the same ten languages as the
 integration (English, German, Danish, Estonian, Finnish, Lithuanian, Latvian,
 Norwegian Bokmål, Dutch, Swedish); to add another, extend the `TRANSLATIONS`
 table at the top of

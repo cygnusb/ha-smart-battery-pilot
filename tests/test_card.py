@@ -984,3 +984,112 @@ def test_no_ev_tile_without_a_session(ev_views):
         assert 'class="next ev"' not in html, name
     assert unnumbered(compact["idle_320"]["html"]) == unnumbered(compact["plain_320"]["html"])
     assert compact["idle_320"]["size"] == compact["plain_320"]["size"]
+
+
+# The clock and the date order follow the Home Assistant profile, not only the
+# language the labels are translated into (#119).
+LOCALE_HARNESS = """
+class FakeEl {
+  constructor() { this.innerHTML = ""; this.style = {}; }
+  querySelector() { return null; }
+  addEventListener() {}
+}
+globalThis.HTMLElement = FakeEl;
+globalThis.customElements = { get: () => undefined, define: () => {} };
+globalThis.window = globalThis;
+
+const Card = new Function(CARD_SOURCE + "\\nreturn SmartBatteryPilotCard;")();
+
+const T = Date.parse("2026-01-15T13:05:00Z");
+const MIDNIGHT = Date.parse("2026-01-15T00:05:00Z");
+const card = new Card();
+card.setConfig({ entity: "sensor.plan" });
+let renders = 0;
+card._render = () => { renders++; };
+
+const show = (language, time_format) => {
+  card.hass = {
+    states: {}, config: { time_zone: "UTC" }, language, locale: { language, time_format },
+  };
+  return {
+    lang: card._lang,
+    time: card._fmtTime(T),
+    midnight: card._fmtTime(MIDNIGHT),
+    date: card._fmtDate(T, true),
+    renders,
+  };
+};
+
+const system = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12;
+console.log(JSON.stringify({
+  british: show("en-GB", "language"),
+  british_again: show("en-GB", "language"),
+  british_12: show("en-GB", "12"),
+  american: show("en", "language"),
+  american_24: show("en", "24"),
+  dutch: show("nl", "language"),
+  dutch_12: show("nl", "12"),
+  untranslated: show("fr", "language"),
+  malformed: show("en_GB", "language"),
+  older_core: show("en-GB", undefined),
+  system: { ...show("en-GB", "system"), expected12: system },
+}));
+"""
+
+
+@pytest.fixture(scope="module")
+def locales() -> dict:
+    """Times and dates the card prints under various profile settings."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = (
+        f"const CARD_SOURCE = {json.dumps(CARD.read_text(encoding='utf-8'))};\n" + LOCALE_HARNESS
+    )
+    result = subprocess.run(
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, f"card locale harness failed:\n{result.stderr}"
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def _is_12h(text: str) -> bool:
+    return text.startswith("01:05") and "m" in text.lower()
+
+
+def test_the_region_of_the_language_survives(locales):
+    """British English is translated as "en" but reads 24 h and day first."""
+    british = locales["british"]
+    assert british["lang"] == "en"
+    assert british["time"] == "13:05"
+    assert british["midnight"] == "00:05"
+    assert british["date"].startswith("15/")
+    assert _is_12h(locales["american"]["time"])
+    assert locales["american"]["date"] == "1/15"
+    assert locales["dutch"]["time"] == "13:05"
+    assert locales["older_core"]["time"] == "13:05"
+
+
+def test_the_time_format_of_the_profile_wins(locales):
+    """An explicit 12 h or 24 h setting overrides the language's habit."""
+    assert _is_12h(locales["british_12"]["time"])
+    assert _is_12h(locales["dutch_12"]["time"])
+    assert locales["american_24"]["time"] == "13:05"
+    assert locales["american_24"]["midnight"] == "00:05"
+    assert _is_12h(locales["system"]["time"]) == locales["system"]["expected12"]
+
+
+def test_a_language_the_card_cannot_use_still_draws(locales):
+    """Untranslated languages keep their clock; a malformed tag must not throw."""
+    assert locales["untranslated"]["time"] == "13:05"
+    assert locales["malformed"]["time"]
+
+
+def test_a_changed_time_format_redraws_the_card(locales):
+    """Same plan, same language: only the clock setting changed."""
+    assert locales["british_again"]["renders"] == locales["british"]["renders"]
+    assert locales["british_12"]["renders"] == locales["british_again"]["renders"] + 1

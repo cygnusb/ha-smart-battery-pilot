@@ -453,7 +453,9 @@ function resolveTimeZone(hass) {
 }
 
 // HA's own language wins; fall back to the browser and finally to English.
-// "de-CH" and friends resolve via their base tag.
+// "de-CH" and friends resolve via their base tag. `lang` picks the translation,
+// `locale` keeps the region for dates and times: "en-GB" reads the "en" strings,
+// but formatting with a bare "en" would print American dates and AM/PM.
 function resolveLanguage(hass) {
   const candidates = [
     hass && hass.locale && hass.locale.language,
@@ -462,12 +464,33 @@ function resolveLanguage(hass) {
   ];
   for (const candidate of candidates) {
     if (!candidate) continue;
-    if (TRANSLATIONS[candidate]) return candidate;
     const base = String(candidate).split("-")[0];
-    if (TRANSLATIONS[base]) return base;
-    if (LANGUAGE_ALIASES[base]) return LANGUAGE_ALIASES[base];
+    const lang = [candidate, base, LANGUAGE_ALIASES[base]].find((l) => l && TRANSLATIONS[l]);
+    if (lang) return { lang, locale: isLocale(candidate) ? candidate : lang };
   }
-  return DEFAULT_LANGUAGE;
+  return { lang: DEFAULT_LANGUAGE, locale: DEFAULT_LANGUAGE };
+}
+
+function isLocale(tag) {
+  try {
+    return Intl.getCanonicalLocales(tag).length > 0;
+  } catch (err) {
+    return false;
+  }
+}
+
+// 12 or 24 hours, by the same rules as Home Assistant's own frontend: the
+// profile's explicit choice, else the habit of its language or, for "system",
+// of the browser. Read from the profile's language even when the card has no
+// translation for it.
+function resolveHourCycle(hass, fallback) {
+  const profile = (hass && hass.locale) || {};
+  if (profile.time_format === "12") return "h12";
+  if (profile.time_format === "24") return "h23";
+  let locale = isLocale(profile.language) ? profile.language : fallback;
+  if (profile.time_format === "system") locale = undefined;
+  const { hour12 } = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions();
+  return hour12 ? "h12" : "h23";
 }
 
 // Entity ids and coordinator error codes end up in innerHTML.
@@ -856,20 +879,25 @@ class SmartBatteryPilotCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    const lang = resolveLanguage(hass);
+    const { lang, locale } = resolveLanguage(hass);
+    const hourCycle = resolveHourCycle(hass, locale);
     const tz = resolveTimeZone(hass);
     const state = this._resolveState();
     const pvState = this._livePvState(state);
-    // plan, live PV, language and timezone unchanged - keep DOM (and tooltip)
+    // plan, live PV, language, time format and timezone unchanged - keep DOM (and tooltip)
     if (
       state === this._renderedState &&
       pvState === this._renderedPv &&
       lang === this._lang &&
+      locale === this._locale &&
+      hourCycle === this._hourCycle &&
       tz === this._tz &&
       !this._renderedSlotIsOver()
     )
       return;
     this._lang = lang;
+    this._locale = locale;
+    this._hourCycle = hourCycle;
     this._tz = tz;
     this._renderedState = state;
     this._renderedPv = pvState;
@@ -928,8 +956,9 @@ class SmartBatteryPilotCard extends HTMLElement {
   }
 
   _fmtTime(ms) {
-    return new Date(ms).toLocaleTimeString(this._lang, {
+    return new Date(ms).toLocaleTimeString(this._locale, {
       timeZone: this._tz,
+      hourCycle: this._hourCycle,
       hour: "2-digit",
       minute: "2-digit",
     });
@@ -939,7 +968,7 @@ class SmartBatteryPilotCard extends HTMLElement {
   // narrow card "Thu 15/1" is wider than the space between two day separators
   // and would print over its neighbours.
   _fmtDate(ms, short = false) {
-    return new Date(ms).toLocaleDateString(this._lang, {
+    return new Date(ms).toLocaleDateString(this._locale, {
       timeZone: this._tz,
       ...(short ? {} : { weekday: "short" }),
       day: "numeric",
