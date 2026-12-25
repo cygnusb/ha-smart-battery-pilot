@@ -14,3 +14,5 @@
 # integration depends on the `frontend` component; its version must match the
 # core, hence deriving it from package_constraints.txt above.
 pytest-homeassistant-custom-component
+# As in validate.yml: 10 dropped a function PHCC's bluetooth fixture patches.
+habluetooth<10

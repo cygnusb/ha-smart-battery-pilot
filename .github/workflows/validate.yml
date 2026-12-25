@@ -79,7 +79,11 @@ jobs:
           - label: latest
             python: "3.14"
             phcc: pytest-homeassistant-custom-component
-            extra: ""
+            # habluetooth 10 dropped util.recover_adapter, which PHCC's
+            # bluetooth fixture still patches, so every test errored in setup.
+            # Remove once PHCC has caught up: a core that needs 10 would make
+            # pip fall back to an older PHCC (the check below warns then).
+            extra: "habluetooth<10"
             # Only this entry is supposed to be current; the floor is old on
             # purpose and must not be compared against PyPI.
             check_latest: true
@@ -89,7 +93,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install the pinned Home Assistant core
-        # EXTRA is empty for most entries; ${VAR:+"$VAR"} expands to nothing
+        # EXTRA may be empty; ${VAR:+"$VAR"} expands to nothing
         # then, rather than to an empty argument pip would reject.
         run: pip install "$PHCC" ${EXTRA:+"$EXTRA"}
         env:
