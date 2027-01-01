@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import timedelta
 from types import SimpleNamespace
 
-from homeassistant.components.energy.data import async_get_manager
+from homeassistant.components.energy.data import STORAGE_VERSION, async_get_manager
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
@@ -105,17 +105,17 @@ async def test_a_new_setup_preselects_the_energy_dashboards_forecast(
 ) -> None:
     roof = _forecast_integration(sbp_hass)
     manager = await async_get_manager(sbp_hass)
-    await manager.async_update(
-        {
-            "energy_sources": [
-                {
-                    "type": "solar",
-                    "stat_energy_from": "sensor.pv_energy",
-                    "config_entry_solar_forecast": [roof.entry_id],
-                }
-            ]
-        }
-    )
+    solar = {
+        "type": "solar",
+        "stat_energy_from": "sensor.pv_energy",
+        "config_entry_solar_forecast": [roof.entry_id],
+    }
+    if STORAGE_VERSION >= 2:  # Home Assistant 2027.1 on
+        await manager.async_update(
+            {"sources": [{**solar, "resource": "electricity", "type": "production"}]}
+        )
+    else:
+        await manager.async_update({"energy_sources": [solar]})
 
     flow = SBPConfigFlow()
     flow.hass = sbp_hass

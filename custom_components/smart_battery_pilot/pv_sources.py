@@ -67,6 +67,22 @@ async def async_solar_forecast_entries(hass: HomeAssistant) -> dict[str, str]:
     return entries
 
 
+def _solar_sources(prefs: Any) -> list[dict[str, Any]]:
+    """The solar sources of the Energy dashboard's preferences.
+
+    Home Assistant 2027.1 moved them from `energy_sources` (type `solar`) to
+    `sources` (resource `electricity`, type `production`); the other keys of
+    a source stayed the same.
+    """
+    if "sources" in prefs:
+        return [
+            source
+            for source in prefs["sources"]
+            if source.get("resource") == "electricity" and source.get("type") == "production"
+        ]
+    return [source for source in prefs.get("energy_sources", []) if source.get("type") == "solar"]
+
+
 async def async_energy_dashboard_forecast_entries(hass: HomeAssistant) -> list[str]:
     """The forecast entries the Energy dashboard's solar sources use."""
     try:
@@ -79,9 +95,7 @@ async def async_energy_dashboard_forecast_entries(hass: HomeAssistant) -> list[s
         _LOGGER.debug("Energy dashboard preferences unavailable", exc_info=True)
         return []
     found: list[str] = []
-    for source in (manager.data or {}).get("energy_sources", []):
-        if source.get("type") != "solar":
-            continue
+    for source in _solar_sources(manager.data or {}):
         for entry_id in source.get("config_entry_solar_forecast") or []:
             if entry_id not in found:
                 found.append(entry_id)
