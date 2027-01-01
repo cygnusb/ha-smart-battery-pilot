@@ -11,13 +11,13 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 import re
 
+from _harness import MockConfigEntry, async_capture_events
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import event as event_helper
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
 
 from custom_components.smart_battery_pilot import evcc
 from custom_components.smart_battery_pilot.const import (
