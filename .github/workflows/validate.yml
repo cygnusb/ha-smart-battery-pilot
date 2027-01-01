@@ -9,11 +9,10 @@ on:
   pull_request:
   workflow_dispatch:
   schedule:
-    # The `latest` matrix entry below resolves to whatever core
-    # pytest-homeassistant-custom-component currently pins, so this is what
-    # picks up a new Home Assistant release without anyone pushing a commit.
-    # Weekly is soon enough: PHCC itself lags a Home Assistant release by a
-    # few days. A failing scheduled run notifies the repository owner.
+    # The `latest` and `beta` matrix entries below resolve to the newest Home
+    # Assistant release and pre-release, so this is what picks those up
+    # without anyone pushing a commit. A failing scheduled run notifies the
+    # repository owner.
     - cron: "0 4 * * 1"
 
 # A new push to a pull request makes the run for the previous one pointless.
@@ -56,13 +55,19 @@ jobs:
     # thing and sets the integration up end to end, at both ends of the
     # version range the README and hacs.json promise.
     #
-    # The Python version is what selects the core, and it does so silently:
-    # Home Assistant requires >= 3.14.2 from 2026.3 on, so a job pinned to
-    # 3.13 resolves to the newest release that still supported 3.13 instead of
-    # failing. That is how this job spent its first run testing a core seven
-    # months old while looking perfectly green.
+    # pytest-homeassistant is Home Assistant's own test package, released with
+    # every core version and pinning exactly that core. It exists since
+    # 2026.12, so the minimum still uses its community predecessor
+    # pytest-homeassistant-custom-component, which stopped at 2026.10.
+    #
+    # The Python version limits which core pip can pick, and it does so
+    # silently: with one that is too old, pip resolves to an older release
+    # instead of failing. The last step warns about that.
     name: tests-homeassistant (${{ matrix.label }})
     runs-on: ubuntu-latest
+    # A beta that breaks something must not block a pull request. The weekly
+    # run does fail, so that the repository owner hears about it.
+    continue-on-error: ${{ matrix.beta == true && github.event_name != 'schedule' }}
     strategy:
       fail-fast: false
       matrix:
@@ -70,23 +75,23 @@ jobs:
           # The floor from hacs.json / the README badge.
           - label: HA 2024.11 (minimum)
             python: "3.13"
-            phcc: pytest-homeassistant-custom-component==0.13.181
+            package: pytest-homeassistant-custom-component==0.13.181
             # That release does not pin its transitive dependencies tightly
             # enough, and today's josepy dropped ComparableX509, which the acme
             # version it pulls still imports at module level.
             extra: "josepy<2"
-          # Whatever core the current PHCC pins - the drift detector.
           - label: latest
             python: "3.14"
-            phcc: pytest-homeassistant-custom-component
-            # habluetooth 10 dropped util.recover_adapter, which PHCC's
-            # bluetooth fixture still patches, so every test errored in setup.
-            # Remove once PHCC has caught up: a core that needs 10 would make
-            # pip fall back to an older PHCC (the check below warns then).
-            extra: "habluetooth<10"
+            package: pytest-homeassistant
             # Only this entry is supposed to be current; the floor is old on
             # purpose and must not be compared against PyPI.
             check_latest: true
+          # The pre-release in a specifier makes pip consider pre-releases of
+          # this one package only. Outside a beta phase this is `latest` again.
+          - label: beta
+            python: "3.14"
+            package: pytest-homeassistant>=2026.12.0b0
+            beta: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -95,12 +100,12 @@ jobs:
       - name: Install the pinned Home Assistant core
         # EXTRA may be empty; ${VAR:+"$VAR"} expands to nothing
         # then, rather than to an empty argument pip would reject.
-        run: pip install "$PHCC" ${EXTRA:+"$EXTRA"}
+        run: pip install "$PACKAGE" ${EXTRA:+"$EXTRA"}
         env:
-          PHCC: ${{ matrix.phcc }}
+          PACKAGE: ${{ matrix.package }}
           EXTRA: ${{ matrix.extra }}
       - name: Install the matching frontend package
-        # Not pulled in by PHCC, but the integration depends on the `frontend`
+        # Not pulled in by the test package, but the integration depends on the `frontend`
         # component; its version has to match the core that just got installed.
         run: |
           constraints="$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / "package_constraints.txt")')"
@@ -109,16 +114,16 @@ jobs:
         run: python -c "from homeassistant.const import __version__ as v; print('Home Assistant', v)"
       # Never collected together with tests/: its conftest puts tests/stubs on
       # sys.path, which would shadow the real homeassistant package.
-      - run: pytest tests_ha/ -v -o asyncio_mode=auto
+      # Without respx's own pytest plugin: it imports httpx before Home Assistant
+      # can put its alias in place, and 2027.1 refuses to start then.
+      - run: pytest tests_ha/ -v -p no:respx -o asyncio_mode=auto
 
       - name: Check the tested core is the newest Home Assistant minor
         if: matrix.check_latest
-        # Not a failure: after a Home Assistant release it takes
-        # pytest-homeassistant-custom-component a few days to publish a
-        # matching version, and a red repository for that is noise. It is a
-        # warning annotation so a *lasting* gap - PHCC stalled, or the Python
-        # version pinned above gone stale, which is how this job once tested a
-        # seven-month-old core while looking green - is visible in the run.
+        # A warning on pull requests, where it would be noise, but a failure on
+        # the weekly run: a warning in a green run is easy to overlook, which is
+        # how this job tested 2026.10 until after 2026.12 was out. A gap means
+        # the test package stalled or the Python version pinned above is too old.
         # Patch releases are ignored: only YYYY.M is compared.
         run: |
           python - <<'PY'
@@ -155,16 +160,19 @@ jobs:
 
           if (newest.major, newest.minor) > (current.major, current.minor):
               print(
-                  f"::warning::{summary}. Either pytest-homeassistant-custom-component "
-                  f"has not published support for {newest.major}.{newest.minor} yet, or "
-                  "the Python version pinned for this job is too old for it and pip "
-                  "silently resolved to an older core."
+                  f"::warning::{summary}. Either pytest-homeassistant has not been "
+                  f"published for {newest.major}.{newest.minor} yet, or the Python "
+                  "version pinned for this job is too old for it and pip silently "
+                  "resolved to an older core."
               )
           else:
               print(f"{summary} - same minor, patch releases are not tracked separately.")
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
               handle.write(summary + "\n")
+
+          if (newest.major, newest.minor) > (current.major, current.minor):
+              raise SystemExit(os.environ["GITHUB_EVENT_NAME"] == "schedule")
           PY
 
   docs:

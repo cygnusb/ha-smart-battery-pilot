@@ -10,17 +10,17 @@ from __future__ import annotations
 from datetime import timedelta
 from types import SimpleNamespace
 
-from homeassistant.components.energy.data import STORAGE_VERSION, async_get_manager
-from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_validation as cv
-from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
+from _harness import (
     MockConfigEntry,
     MockModule,
     mock_integration,
     mock_platform,
 )
+from homeassistant.components.energy.data import STORAGE_VERSION, async_get_manager
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.util import dt as dt_util
 from test_smoke import _setup
 
 from custom_components.smart_battery_pilot.config_flow import SBPConfigFlow

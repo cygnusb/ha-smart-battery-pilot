@@ -23,8 +23,6 @@ import pytest
 # which is exactly the difference that let this pass locally and fail in CI.)
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-pytest_plugins = "pytest_homeassistant_custom_component"
-
 
 @pytest.fixture
 def sbp_hass(recorder_mock, enable_custom_integrations, hass) -> HomeAssistant:
