@@ -9,6 +9,7 @@ DOMAIN = "smart_battery_pilot"
 CONF_PRICE_ENTITY = "price_entity"
 CONF_PRICE_OFFSET = "price_offset"  # EUR/kWh added on top of market price
 CONF_FEED_IN_TARIFF = "feed_in_tariff"  # EUR/kWh earned when exporting
+CONF_EXPORT_PRICE_ENTITY = "export_price_entity"  # replaces the tariff when set
 
 # Step: battery
 CONF_SOC_ENTITY = "soc_entity"

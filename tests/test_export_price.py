@@ -134,7 +134,7 @@ def test_a_slot_without_an_export_price_is_never_exported():
 
 
 def test_no_export_price_at_all_means_no_export():
-    plan = build_plan(_slots([None] * 4), _battery(), _config())
+    plan = build_plan(_slots([None] * 4), _battery(), _config(feed_in_tariff=0.50))
 
     assert "export" not in _actions(plan)
     assert "export_spread_unreachable" in plan.warnings

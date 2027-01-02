@@ -44,6 +44,7 @@ from .const import (
     CONF_EV_SOURCE,
     CONF_EV_THRESHOLD_W,
     CONF_EVCC_URL,
+    CONF_EXPORT_PRICE_ENTITY,
     CONF_EXTERNAL_CONTROL_ENTITY,
     CONF_FEED_IN_TARIFF,
     CONF_GRID_IMPORT_LIMIT_W,
@@ -94,7 +95,13 @@ from .const import (
     STORE_SAVE_DELAY_SECONDS,
     UPDATE_INTERVAL_MINUTES,
 )
-from .currency import currency_from_attrs, currency_issue_id, hass_currency, price_scale
+from .currency import (
+    currency_from_attrs,
+    currency_issue_id,
+    export_currency_issue_id,
+    hass_currency,
+    price_scale,
+)
 from .ev_sessions import (
     LIMIT_OFFSET_TOLERANCE,
     MIN_SESSION_KWH,
@@ -126,7 +133,7 @@ from .forecast.pv import HourlyPv, pv_kwh_for_slot
 from .health import ALL_CHECKS, HealthMonitor, Observation, issue_id
 from .optimizer import BatteryState, InputSlot, OptimizerConfig, Plan, PlanSlot, build_plan
 from .price_adapters import detect_adapter
-from .price_adapters.base import PriceSlot
+from .price_adapters.base import PriceAdapter, PriceSlot, align_prices
 from .pv_sources import async_fetch_hourly_pv
 from .savings_ledger import PilotLedger
 
@@ -336,9 +343,13 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
                 self.currency,
             )
         # What the price entity itself declares, for diagnostics, and the
-        # mismatch already warned about.
+        # mismatch already warned about per repair issue.
         self._price_currency: str | None = None
-        self._warned_currency_mismatch: str | None = None
+        self._warned_currency_mismatch: dict[str, str] = {}
+        # Adapter reading the export price entity, and why it last delivered
+        # nothing, so a lasting outage is reported once.
+        self._export_adapter_name: str | None = None
+        self._export_price_problem: str | None = None
         self._unsub_reserve = None
         # Reserve entity already warned about as unreadable; reset once it reads.
         self._warned_reserve_entity = False
@@ -486,10 +497,17 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             except (AttributeError, KeyError, TypeError, ValueError) as err:
                 _LOGGER.warning("Could not restore the consistency checks: %s", err)
 
-        price_entity = self.conf(CONF_PRICE_ENTITY)
-        if price_entity:
+        export_price_entity = self.conf(CONF_EXPORT_PRICE_ENTITY)
+        if not export_price_entity:
+            # Cleared in the options: no price check is left to clear its repair.
+            ir.async_delete_issue(self.hass, DOMAIN, export_currency_issue_id(self.entry.entry_id))
+        # A dict, because one entity may serve as both.
+        price_entities = dict.fromkeys(
+            entity for entity in (self.conf(CONF_PRICE_ENTITY), export_price_entity) if entity
+        )
+        if price_entities:
             self._unsub_price = async_track_state_change_event(
-                self.hass, [price_entity], self._handle_price_update
+                self.hass, list(price_entities), self._handle_price_update
             )
         reserve_entity = self.conf(CONF_BACKUP_RESERVE_ENTITY)
         if reserve_entity:
@@ -564,7 +582,7 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
 
     @callback
     def _handle_price_update(self, _event) -> None:
-        """Re-plan when the price entity updates (e.g. tomorrow's prices arrive)."""
+        """Re-plan when a price entity updates (e.g. tomorrow's prices arrive)."""
         _LOGGER.debug("Price entity changed - requesting a re-plan")
         self.hass.async_create_task(self.async_request_refresh())
 
@@ -668,6 +686,9 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             )
             return consumption, pv, False
 
+        export_price_entity = self.conf(CONF_EXPORT_PRICE_ENTITY)
+        export_prices = self._read_export_prices(slots, now)
+
         # The 24 h totals cover 24 real hours from the start of the first
         # slot. Timestamps, not datetimes: adding a timedelta to a datetime in
         # a DST-observing zone is wall-clock arithmetic, an hour off across a
@@ -695,6 +716,7 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
                     pv_kwh=pv,
                     ev_kwh=ev_kwh,
                     battery_blocked=self._ev_blocks_battery(ev_kwh, slot.hours, ev_forecast),
+                    export_price=export_prices[index],
                 )
             )
 
@@ -737,10 +759,22 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             reserve_refill_hours=refill_hours,
             ev_no_grid_charge=ev_forecast is not None and self.ev_policy() == EV_POLICY_EXTERNAL,
             grid_import_limit_w=self._grid_import_limit_w(),
+            # Even while the entity delivers nothing: a gap must not be sold
+            # at the tariff.
+            export_price_per_slot=bool(export_price_entity),
         )
 
         plan = await self.hass.async_add_executor_job(build_plan, input_slots, battery, config)
-        if "export_spread_unreachable" in plan.warnings:
+        if "export_spread_unreachable" in plan.warnings and export_price_entity:
+            _LOGGER.warning(
+                "Export mode is on but no slot's sell price from %s beats the "
+                "spread (%.3f %s/kWh). Check that entity's prices, or lower the "
+                "spread.",
+                export_price_entity,
+                config.spread_threshold,
+                self.currency,
+            )
+        elif "export_spread_unreachable" in plan.warnings:
             _LOGGER.warning(
                 "Export mode is on but no slot's sell price beats the spread "
                 "(feed-in %.3f %s/kWh, spread %.3f %s/kWh). Set feed-in to 0 "
@@ -795,6 +829,15 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             "price_currency": self._price_currency,
             "price_min": round(min(prices), 4),
             "price_max": round(max(prices), 4),
+            "export_price": (
+                {
+                    "entity": export_price_entity,
+                    "adapter": self._export_adapter_name,
+                    "slots": sum(price is not None for price in export_prices),
+                }
+                if export_price_entity
+                else None
+            ),
             "battery": asdict(battery),
             "config": asdict(config),
             "charge_derating": {
@@ -873,8 +916,8 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             "actual_discharge_kwh": round(self._acc_discharge_kwh, 2),
         }
 
-    def _read_price_slots(self, now: datetime) -> list[PriceSlot]:
-        entity_id = self.conf(CONF_PRICE_ENTITY)
+    def _price_source(self, entity_id: str | None) -> tuple[dict[str, Any], PriceAdapter]:
+        """A price entity's attributes and the adapter that reads them."""
         state = self.hass.states.get(entity_id) if entity_id else None
         if state is None or state.state in ("unavailable", "unknown"):
             raise PriceEntityUnavailable(f"Price entity {entity_id} unavailable")
@@ -882,6 +925,11 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
         adapter = detect_adapter(attrs)
         if adapter is None:
             raise PriceAdapterMissing(f"No price adapter matches {entity_id}")
+        return attrs, adapter
+
+    def _read_price_slots(self, now: datetime) -> list[PriceSlot]:
+        entity_id = self.conf(CONF_PRICE_ENTITY)
+        attrs, adapter = self._price_source(entity_id)
         self._adapter_name = adapter.name
         offset = float(self.conf(CONF_PRICE_OFFSET, DEFAULT_PRICE_OFFSET))
         slots = adapter.parse(attrs, now)
@@ -894,35 +942,86 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             offset,
             self.currency,
         )
-        self._check_price_currency(attrs, entity_id)
+        self._price_currency = currency_from_attrs(attrs)
+        self._check_price_currency(
+            self._price_currency, entity_id, currency_issue_id(self.entry.entry_id)
+        )
         if offset:
             slots = [PriceSlot(start=s.start, end=s.end, price=s.price + offset) for s in slots]
         self._reject_implausible_prices(slots, entity_id, adapter.name)
         return slots
 
-    def _check_price_currency(self, attrs: dict[str, Any], entity_id: str) -> None:
-        """Raise a repair when the price entity counts in another currency.
+    def _read_export_prices(self, slots: list[PriceSlot], now: datetime) -> list[float | None]:
+        """What exporting earns in each import slot, None where nothing says so.
+
+        Never raises: whatever is wrong with this entity only stops the
+        export, charging and discharging are planned on.
+        """
+        self._export_adapter_name = None
+        nothing: list[float | None] = [None] * len(slots)
+        entity_id = self.conf(CONF_EXPORT_PRICE_ENTITY)
+        if not entity_id:
+            return nothing
+        try:
+            # The adapters drop what ended before the time they are given. A
+            # finer export curve would lose the past part of the running import
+            # slot, which then counts as a gap and stops an export half way.
+            curve = self._read_export_curve(entity_id, slots[0].start.astimezone(now.tzinfo))
+            prices = align_prices(slots, curve)
+        except Exception as err:  # noqa: BLE001
+            # By type: the message may carry a price that differs every time.
+            problem = type(err).__name__
+            if problem != self._export_price_problem:
+                _LOGGER.warning(
+                    "No export prices from %s, so nothing is exported until it "
+                    "delivers them: %s (%s)",
+                    entity_id,
+                    err,
+                    problem,
+                )
+            self._export_price_problem = problem
+            return nothing
+        if self._export_price_problem is not None:
+            _LOGGER.info("Export prices from %s are back", entity_id)
+        self._export_price_problem = None
+        return prices
+
+    def _read_export_curve(self, entity_id: str, since: datetime) -> list[PriceSlot]:
+        """The export price entity's checked curve from `since` on; raises if unusable."""
+        attrs, adapter = self._price_source(entity_id)
+        self._export_adapter_name = adapter.name
+        curve = adapter.parse(attrs, since)
+        if not curve:
+            raise PriceParseError(f"{entity_id} has no current prices")
+        if not all(math.isfinite(slot.price) for slot in curve):
+            raise ValueError(f"{entity_id} has a price that is not a number")
+        self._check_price_currency(
+            currency_from_attrs(attrs), entity_id, export_currency_issue_id(self.entry.entry_id)
+        )
+        self._reject_implausible_prices(curve, entity_id, adapter.name)
+        return curve
+
+    def _check_price_currency(self, declared: str | None, entity_id: str, issue: str) -> None:
+        """Raise a repair when a price entity counts in another currency.
 
         Nothing is converted, so a curve in SEK under a Home Assistant set to
         EUR plans correctly but is labelled - and sized by every default and
         bound - as euros. Planning goes on; a log line alone went unseen, so
         the mismatch also sits under Settings > Repairs until it is resolved.
         """
-        declared = currency_from_attrs(attrs)
-        self._price_currency = declared
         if declared is None or declared == self.currency:
-            self._warned_currency_mismatch = None
+            self._warned_currency_mismatch.pop(issue, None)
             # Unconditionally: an issue raised before a restart outlives the
             # flag that remembered it.
-            ir.async_delete_issue(self.hass, DOMAIN, currency_issue_id(self.entry.entry_id))
+            ir.async_delete_issue(self.hass, DOMAIN, issue)
             return
-        if declared == self._warned_currency_mismatch:
+        if declared == self._warned_currency_mismatch.get(issue):
             return
-        self._warned_currency_mismatch = declared
+        self._warned_currency_mismatch[issue] = declared
         ir.async_create_issue(
             self.hass,
             DOMAIN,
-            currency_issue_id(self.entry.entry_id),
+            issue,
             is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
             translation_key="currency_mismatch",

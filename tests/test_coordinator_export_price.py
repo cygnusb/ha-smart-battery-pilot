@@ -1,0 +1,304 @@
+"""Coordinator: export prices read from an optional second price entity."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta, timezone
+import logging
+
+from homeassistant.helpers import issue_registry
+import pytest
+from test_coordinator import _coordinator, _FakeHass, _loaded_entry, _run
+
+from smart_battery_pilot import async_remove_entry, async_unload_entry
+from smart_battery_pilot import coordinator as coordinator_module
+from smart_battery_pilot.const import (
+    CONF_DISCHARGE_MODE,
+    CONF_EXPORT_PRICE_ENTITY,
+    CONF_FEED_IN_TARIFF,
+    CONF_PRICE_OFFSET,
+    DOMAIN,
+)
+from smart_battery_pilot.coordinator import MAX_PLAUSIBLE_PRICE_EUR_KWH
+from smart_battery_pilot.currency import currency_issue_id, export_currency_issue_id
+from smart_battery_pilot.price_adapters.base import PriceSlot
+
+TZ = timezone(timedelta(hours=1))
+NOW = datetime(2027, 1, 15, 12, 40, tzinfo=TZ)
+MIDNIGHT = NOW.replace(hour=0, minute=0)
+NOON = NOW.replace(minute=0)
+HOUR = timedelta(hours=1)
+QUARTER = timedelta(minutes=15)
+
+EXPORT = "sensor.export_price"
+ISSUE = (DOMAIN, currency_issue_id("test"))
+EXPORT_ISSUE = (DOMAIN, export_currency_issue_id("test"))
+
+# Cheap until 18:00, then expensive enough to sell a charged battery.
+IMPORT_DAY = [0.10] * 18 + [0.90] * 6
+EXPORT_DAY = [round(0.01 * hour, 2) for hour in range(18)] + [0.80] * 6
+
+
+@pytest.fixture(autouse=True)
+def _fixed_clock_and_no_issues(monkeypatch):
+    monkeypatch.setattr(coordinator_module.dt_util, "now", lambda: NOW)
+    issue_registry.issues.clear()
+    yield
+    issue_registry.issues.clear()
+
+
+def _entries(prices, step=HOUR, start=MIDNIGHT):
+    return [
+        {
+            "start": (start + i * step).isoformat(),
+            "end": (start + (i + 1) * step).isoformat(),
+            "value": price,
+        }
+        for i, price in enumerate(prices)
+    ]
+
+
+def _attrs(prices, step=HOUR, **extra):
+    return {"raw_today": _entries(prices, step), **extra}
+
+
+def _setup(export_attrs=None, *, export_state="0.1", entity=EXPORT, currency="EUR", **data):
+    """A coordinator in export mode with a full battery and a readable import curve."""
+    hass = _FakeHass(currency=currency)
+    hass.states.set("sensor.price", 0.10, _attrs(IMPORT_DAY))
+    hass.states.set("sensor.soc", 95.0)
+    if export_attrs is not None:
+        hass.states.set(EXPORT, export_state, export_attrs)
+    options = {CONF_DISCHARGE_MODE: "export", CONF_FEED_IN_TARIFF: 0.0, **data}
+    if entity:
+        options[CONF_EXPORT_PRICE_ENTITY] = entity
+    return hass, _coordinator(hass, **options)
+
+
+def _export_prices(data):
+    return [slot.export_price for slot in data.plan.slots]
+
+
+def _actions(data):
+    return [slot.action for slot in data.plan.slots]
+
+
+def test_every_slot_carries_the_entitys_price_without_the_offset():
+    _, coord = _setup(_attrs(EXPORT_DAY), **{CONF_PRICE_OFFSET: 0.15})
+
+    data = _run(coord._async_update_data())
+
+    assert _export_prices(data) == pytest.approx(EXPORT_DAY[12:])
+    assert data.plan.slots[0].price == pytest.approx(0.25)
+    assert "export" in _actions(data)
+    assert data.inputs["export_price"] == {"entity": EXPORT, "adapter": "nordpool", "slots": 12}
+    assert data.inputs["config"]["export_price_per_slot"] is True
+
+
+def test_the_running_slot_keeps_its_price_when_the_export_curve_is_finer():
+    """At 12:40 the quarters from 12:00 to 12:30 are over, but they are still
+    part of the running import hour; without them an export would stop there."""
+    quarters = [0.20] * 96
+    quarters[48:52] = [0.10, 0.20, 0.30, 0.40]
+    _, coord = _setup(_attrs(quarters, QUARTER))
+
+    data = _run(coord._async_update_data())
+
+    assert data.plan.slots[0].start == NOON
+    assert _export_prices(data) == [pytest.approx(0.25)] + [pytest.approx(0.20)] * 11
+
+
+def test_naive_export_times_are_local_even_if_the_import_curve_is_in_utc():
+    utc_start = NOON.astimezone(UTC)
+    slots = [PriceSlot(start=utc_start, end=utc_start + HOUR, price=0.10)]
+    naive = [
+        {"start": f"2027-01-15T{hour:02d}:00:00", "value": price}
+        for hour, price in enumerate(EXPORT_DAY)
+    ]
+    _, coord = _setup({"raw_today": naive})
+
+    assert coord._read_export_prices(slots, NOW) == [pytest.approx(0.12)]
+
+
+@pytest.mark.parametrize(
+    ("attrs", "state"),
+    [
+        pytest.param(None, None, id="missing"),
+        pytest.param(_attrs(EXPORT_DAY), "unavailable", id="unavailable"),
+        pytest.param({"friendly_name": "Export"}, "0.1", id="unknown-format"),
+        pytest.param(_attrs([*EXPORT_DAY[:23], "n/a"]), "0.1", id="unparseable-entry"),
+        pytest.param(_attrs([*EXPORT_DAY[:23], "nan"]), "0.1", id="not-a-number"),
+        pytest.param(_attrs([MAX_PLAUSIBLE_PRICE_EUR_KWH + 1] * 24), "0.1", id="implausible"),
+        pytest.param(
+            {"raw_today": _entries(EXPORT_DAY, start=MIDNIGHT - 24 * HOUR)}, "0.1", id="outdated"
+        ),
+    ],
+)
+def test_an_unusable_export_entity_only_stops_the_export(attrs, state, caplog):
+    # A tariff that would pay for selling shows that nothing falls back to it.
+    _, coord = _setup(attrs, export_state=state, **{CONF_FEED_IN_TARIFF: 0.80})
+
+    with caplog.at_level(logging.WARNING):
+        first = _run(coord._async_update_data())
+        coord.data = first
+        second = _run(coord._async_update_data())
+
+    for data in (first, second):
+        assert data.valid is True
+        assert _export_prices(data) == [None] * 12
+        assert "export" not in _actions(data)
+        assert data.inputs["export_price"]["slots"] == 0
+        assert data.inputs["config"]["export_price_per_slot"] is True
+    assert sum("No export prices" in r.message for r in caplog.records) == 1
+
+
+def test_a_new_reason_is_logged_again(caplog):
+    hass, coord = _setup(_attrs(EXPORT_DAY), export_state="unavailable")
+
+    with caplog.at_level(logging.WARNING):
+        _run(coord._async_update_data())
+        hass.states.set(EXPORT, 0.1, {"friendly_name": "Export"})
+        _run(coord._async_update_data())
+        hass.states.set(EXPORT, 0.1, _attrs(EXPORT_DAY))
+        assert _export_prices(_run(coord._async_update_data()))[0] is not None
+        hass.states.set(EXPORT, 0.1, {"friendly_name": "Export"})
+        _run(coord._async_update_data())
+
+    assert sum("No export prices" in r.message for r in caplog.records) == 3
+
+
+def test_slots_past_the_export_curve_have_no_price():
+    hass, coord = _setup(_attrs(EXPORT_DAY))
+    both_days = _attrs(
+        IMPORT_DAY,
+        raw_tomorrow=_entries(IMPORT_DAY, start=MIDNIGHT + 24 * HOUR),
+        tomorrow_valid=True,
+    )
+    hass.states.set("sensor.price", 0.10, both_days)
+
+    data = _run(coord._async_update_data())
+
+    assert _export_prices(data)[:12] == pytest.approx(EXPORT_DAY[12:])
+    assert _export_prices(data)[12:] == [None] * 24
+    assert "export" not in _actions(data)[12:]
+    assert data.inputs["export_price"]["slots"] == 12
+
+
+def test_without_the_entity_the_tariff_still_rules():
+    _, coord = _setup(entity=None, **{CONF_FEED_IN_TARIFF: 0.80})
+
+    data = _run(coord._async_update_data())
+
+    assert data.inputs["export_price"] is None
+    assert data.inputs["config"]["export_price_per_slot"] is False
+    assert _export_prices(data) == [None] * 12
+    assert "export" in _actions(data)
+
+
+@pytest.mark.parametrize("entity", [EXPORT, None])
+def test_an_unreachable_spread_names_what_sets_the_sell_price(entity, caplog):
+    _, coord = _setup(_attrs([0.01] * 24), entity=entity, **{CONF_FEED_IN_TARIFF: 0.01})
+
+    with caplog.at_level(logging.WARNING):
+        _run(coord._async_update_data())
+
+    (message,) = [r.getMessage() for r in caplog.records if "beats the spread" in r.getMessage()]
+    assert (EXPORT in message) is (entity is not None)
+    assert ("feed-in" in message) is (entity is None)
+
+
+@pytest.mark.parametrize(
+    ("entity", "expected"),
+    [
+        (EXPORT, ["sensor.price", EXPORT]),
+        (None, ["sensor.price"]),
+        ("sensor.price", ["sensor.price"]),
+    ],
+)
+def test_a_change_of_either_price_entity_replans(entity, expected, monkeypatch):
+    tracked = []
+
+    def _track(_hass, entity_ids, action):
+        tracked.append((entity_ids, action))
+        return lambda: None
+
+    monkeypatch.setattr(coordinator_module, "async_track_state_change_event", _track)
+    _, coord = _setup(_attrs(EXPORT_DAY), entity=entity)
+
+    _run(coord.async_setup())
+
+    assert [ids for ids, action in tracked if action == coord._handle_price_update] == [expected]
+
+
+# --- currency -----------------------------------------------------------------
+
+
+def test_an_export_curve_in_another_currency_has_a_repair_of_its_own(caplog):
+    hass, coord = _setup(_attrs(EXPORT_DAY, currency="SEK"))
+    hass.states.set("sensor.price", 0.10, _attrs(IMPORT_DAY, currency="EUR"))
+
+    with caplog.at_level(logging.WARNING):
+        data = _run(coord._async_update_data())
+        _run(coord._async_update_data())
+
+    issue = issue_registry.issues[EXPORT_ISSUE]
+    assert issue["translation_key"] == "currency_mismatch"
+    assert issue["translation_placeholders"] == {
+        "entity": EXPORT,
+        "sensor_currency": "SEK",
+        "ha_currency": "EUR",
+    }
+    assert ISSUE not in issue_registry.issues
+    assert data.inputs["price_currency"] == "EUR"
+    assert sum("delivers prices in" in r.message for r in caplog.records) == 1
+
+    hass.states.set(EXPORT, 0.1, _attrs(EXPORT_DAY, currency="EUR"))
+    _run(coord._async_update_data())
+    assert EXPORT_ISSUE not in issue_registry.issues
+
+
+def test_both_entities_in_another_currency_are_each_warned_about_once(caplog):
+    hass, coord = _setup(_attrs(EXPORT_DAY, currency="NOK"))
+    hass.states.set("sensor.price", 0.10, _attrs(IMPORT_DAY, currency="SEK"))
+
+    with caplog.at_level(logging.WARNING):
+        for _ in range(3):
+            _run(coord._async_update_data())
+
+    assert {ISSUE, EXPORT_ISSUE} <= set(issue_registry.issues)
+    assert sum("delivers prices in" in r.message for r in caplog.records) == 2
+
+
+def test_clearing_the_entity_drops_its_repair_on_setup():
+    issue_registry.issues[EXPORT_ISSUE] = {}
+    _, coord = _setup(entity=None)
+
+    _run(coord.async_setup())
+
+    assert EXPORT_ISSUE not in issue_registry.issues
+
+
+def test_setup_with_the_entity_leaves_its_repair_to_the_price_check():
+    issue_registry.issues[EXPORT_ISSUE] = {}
+    _, coord = _setup(_attrs(EXPORT_DAY))
+
+    _run(coord.async_setup())
+
+    assert EXPORT_ISSUE in issue_registry.issues
+
+
+def test_unloading_the_entry_drops_the_repair():
+    issue_registry.issues[EXPORT_ISSUE] = {}
+
+    _run(async_unload_entry(_FakeHass(), _loaded_entry("test")))
+
+    assert EXPORT_ISSUE not in issue_registry.issues
+
+
+def test_removing_an_entry_that_never_finished_reloading_drops_the_repair():
+    """Home Assistant unloads only loaded entries; one stuck in a setup retry
+    goes straight to removal."""
+    issue_registry.issues[EXPORT_ISSUE] = {}
+
+    _run(async_remove_entry(_FakeHass(), _loaded_entry("test")))
+
+    assert EXPORT_ISSUE not in issue_registry.issues

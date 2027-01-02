@@ -149,7 +149,8 @@ def align_prices(targets: list[PriceSlot], curve: list[PriceSlot]) -> list[float
     """The price of `curve` in each target slot, weighted by overlap.
 
     Matched by absolute time, so the two resolutions need not agree. None where
-    the curve leaves more than a second of a target uncovered.
+    the curve leaves more than a second of a target uncovered. The curve must
+    not overlap itself, or a gap would be hidden; the adapters guarantee that.
     """
     spans = [(slot.start.timestamp(), slot.end.timestamp(), slot.price) for slot in curve]
     aligned: list[float | None] = []
