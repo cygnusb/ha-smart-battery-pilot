@@ -24,6 +24,7 @@ from custom_components.smart_battery_pilot.const import (
     CONF_CAPACITY_KWH,
     CONF_CONSUMPTION_ENTITY,
     CONF_EFFICIENCY,
+    CONF_EXPORT_PRICE_ENTITY,
     CONF_MAX_CHARGE_POWER_W,
     CONF_MAX_DISCHARGE_POWER_W,
     CONF_MAX_SOC,
@@ -104,6 +105,26 @@ async def test_a_plan_is_computed_from_the_price_entity(
     assert coordinator.data.adapter_name == "epex_spot"
     assert coordinator.data.plan.slots
     assert all(isinstance(slot.start, datetime) for slot in coordinator.data.plan.slots)
+
+
+async def test_an_export_price_entity_is_read_and_replans(sbp_hass: HomeAssistant) -> None:
+    """Set up before it has a state, as after a restart: no export prices yet,
+    and its first state brings them in without waiting for the next re-plan."""
+    entry = await _setup(sbp_hass, options={CONF_EXPORT_PRICE_ENTITY: "sensor.export_price"})
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.data.valid is True
+    assert all(slot.export_price is None for slot in coordinator.data.plan.slots)
+
+    start = dt_util.as_utc(dt_util.start_of_local_day())
+    quarters = [
+        {"start": (start + timedelta(minutes=15 * i)).isoformat(), "value": 0.07}
+        for i in range(3 * 96)
+    ]
+    sbp_hass.states.async_set("sensor.export_price", "0.07", {"raw_today": quarters})
+    await sbp_hass.async_block_till_done()
+
+    assert {slot.export_price for slot in coordinator.data.plan.slots} == {0.07}
+    assert coordinator.data.inputs["export_price"]["adapter"] == "nordpool"
 
 
 async def test_prices_and_savings_carry_home_assistants_currency(

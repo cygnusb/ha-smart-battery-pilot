@@ -90,7 +90,7 @@ blocked (`idle`) only when the energy would otherwise run short for a pricier
 slot later. So "cheap" and "expensive" are always relative to the rest of the
 known curve, and there is no absolute price threshold: holding energy back
 through a cheap hour that nothing pricier follows usually means the next PV
-surplus no longer fits and is exported at the feed-in tariff. In slots whose
+surplus no longer fits and is exported instead. In slots whose
 price (including the offset) is zero or negative, the battery never covers the
 house.
 

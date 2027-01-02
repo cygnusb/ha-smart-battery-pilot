@@ -15,6 +15,8 @@ same inputs always produce the same plan.
 * Battery state: SOC, capacity, min/max SOC, charge/discharge power limits,
   roundtrip efficiency.
 * Options: minimum price spread, discharge mode, feed-in tariff.
+* Optional: an export price per slot, from the
+  [export price entity](configuration.md#export-price-entity).
 * Charge factor (cold-weather charging, off by default): the share of the max
   charge power the battery is expected to accept at its current temperature.
   It scales the per-slot charge cap, so a cold battery is charged over more
@@ -104,9 +106,12 @@ cold-weather charge factor.
    agreement. Slots with PV surplus stay in **auto** — the inverter charges
    from PV and won't discharge anyway.
 7. In **export mode**, the export candidates from step 1 turn peak slots
-   into `export` slots. Export is valued at the feed-in tariff (or the raw
-   market price if 0 — the configured import offset is not counted as export
-   revenue). An export
+   into `export` slots. With an
+   [export price entity](configuration.md#export-price-entity), each slot is
+   valued at its own export price, so the plan sells when selling pays most; a
+   slot without an export price is never an export candidate. Otherwise export
+   is valued at the feed-in tariff (or the raw market price if 0 — the
+   configured import offset is not counted as export revenue). An export
    script is required for this mode; the options flow refuses to select it
    without one. What the cost model assumes of that script is spelled out
    under [Export slots](#what-an-export-slot-assumes) below.
@@ -116,9 +121,9 @@ cold-weather charge factor.
    plan sensor's attributes. Leaving the inverter alone is always available
    and is the very baseline the figure is measured against.
 
-The plan is recomputed every 30 minutes, whenever the price entity or the
-backup-reserve entity updates (e.g. tomorrow's prices arriving around 14:00),
-on option changes, and via the `smart_battery_pilot.replan` service. Only the *current* slot's action is
+The plan is recomputed every 30 minutes, whenever the price entity, the export
+price entity or the backup-reserve entity updates (e.g. tomorrow's prices
+arriving around 14:00), on option changes, and via the `smart_battery_pilot.replan` service. Only the *current* slot's action is
 ever executed, so plan revisions take effect immediately.
 
 ## EV sessions in the plan
@@ -186,7 +191,7 @@ stop charging at max SOC, and stop discharging at `reserve_soc`, or switch on
 
 An export slot is the one action where the plan asks the inverter to do two
 things at once. The cost model still credits the household load as covered
-from the battery and charges only the *remainder* to the grid at the feed-in
+from the battery and charges only the *remainder* to the grid at the sell
 price — and the `power_w` handed to the export script is the **sum** of both,
 the load share plus the exported share.
 
@@ -204,15 +209,16 @@ prefer self-consumption mode.
 Where the timeline pins the battery at max SOC, the surplus that no longer
 fits is treated as worth **nothing** — step 4 above spends energy freely
 ahead of such a slot because the PV refills it at no cost. In reality that
-surplus is exported and earns the feed-in tariff, so those withdrawals do
+surplus is exported and earns the sell price, so those withdrawals do
 have a price.
 
 It does not change any decision. The withdrawal happens to avoid an *import*,
-and as long as the import price exceeds the feed-in tariff — which it does in
-every residential tariff this integration targets — spending stored energy
-before a curtailment window is the better trade regardless. It makes
-`estimated_savings` a touch optimistic on sunny days with a fixed feed-in
-tariff, by at most the feed-in value of the energy moved.
+and as long as the import price exceeds what the surplus earns — which it does
+with every fixed feed-in tariff this integration targets — spending stored energy
+before a curtailment window is the better trade regardless. With export prices
+that change over the day, a surplus hour can pay more than an earlier cheap hour
+costs; the plan does not weigh that. Either way `estimated_savings` comes out a
+touch optimistic on sunny days, by at most the export value of the energy moved.
 
 ## Why a spread threshold?
 
@@ -242,6 +248,10 @@ grid cost = Σ (demand − battery kWh delivered) × slot price
 savings   = grid cost (do nothing) − grid cost (plan)
 ```
 
+The sell price is the slot's export price with an
+[export price entity](configuration.md#export-price-entity), otherwise the
+feed-in tariff, or the raw market price when that is `0`.
+
 The baseline matters. Valuing every discharged kWh against "buy everything
 from the grid" would report a fat saving even for an all-`auto` plan that
 changes nothing, because a battery covering the house is what the inverter
@@ -253,14 +263,20 @@ It is an estimate over the current plan horizon, not a billing-grade number.
 The sensor is a point-in-time `MEASUREMENT` (it jumps at every replan), not
 an accumulating meter — and deliberately carries no `monetary` device class,
 which Home Assistant only accepts together with `TOTAL`.
+
 Three running totals come from the battery's energy meters. They answer three
 different questions:
 
 | Sensor | Question | How it counts |
 |---|---|---|
-| **Battery benefit (net)** (`sensor.…_actual_savings_eur`, id kept from before the rename) | What is the battery worth? | Discharge credited at what it displaced (the import price; in an `export` slot the feed-in tariff, or the raw market price when that is `0`), minus what the charge cost: grid charge at the import price, PV charge in auto/idle at the feed-in tariff it displaced. A charge in a pilot mode not yet on record is priced at the import price. |
+| **Battery benefit (net)** (`sensor.…_actual_savings_eur`, id kept from before the rename) | What is the battery worth? | Discharge credited at what it displaced (the import price; in an `export` slot the export value, see below), minus what the charge cost: grid charge at the import price, PV charge in auto/idle at the export value it gave up. A charge in a pilot mode not yet on record is priced at the import price. |
 | **Battery benefit (gross)** (`sensor.…_battery_gross_eur`) | What did the battery displace? | Discharge only, valued the same way. Charge costs, including the PV opportunity cost, are not deducted. |
 | **Pilot savings** (`sensor.…_pilot_savings_eur`) | What did the *pilot* add? | Only energy the pilot moved differently from the inverter: grid charge in a `charge` slot, and demand an `idle` slot kept the battery from covering (estimated from the plan's demand forecast, and only as far as the battery holds energy above the backup reserve: what lies below the reserve could not have been spent anyway). Each goes into a lot with its price. Later discharge uses the lots oldest first and is credited with the value then, minus that price, after losses. Discharge beyond the lots is plain self-consumption and earns the pilot nothing. A pilot that only ever sends `auto` therefore shows 0.00. A trade that did not pay off lowers the figure. |
+
+**Export value** is the export price of the slot in which the energy moved. Without
+an export price entity, or where it has no price for that slot, it is the feed-in
+tariff, or the raw market price (price minus offset) when the tariff is `0`. The
+pilot savings value energy sold in an `export` slot the same way.
 
 **Net and gross count whether or not the pilot steers.** With the pilot off or
 in dry-run, the inverter runs in its own (auto) mode, and the energy is priced

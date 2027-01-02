@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 import logging
 import math
+from types import SimpleNamespace
 
 from homeassistant.helpers import issue_registry
 import pytest
@@ -25,6 +26,7 @@ from smart_battery_pilot.const import (
 )
 from smart_battery_pilot.coordinator import MAX_PLAUSIBLE_PRICE_EUR_KWH
 from smart_battery_pilot.currency import currency_issue_id, export_currency_issue_id
+from smart_battery_pilot.diagnostics import async_get_config_entry_diagnostics
 from smart_battery_pilot.optimizer import Plan
 from smart_battery_pilot.price_adapters.base import PriceSlot
 
@@ -294,6 +296,28 @@ def test_a_change_of_either_price_entity_replans(entity, expected, monkeypatch):
     _run(coord.async_setup())
 
     assert [ids for ids, action in tracked if action == coord._handle_price_update] == [expected]
+
+
+# --- diagnostics --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("entity", "expected"), [(EXPORT, EXPORT_DAY[12:]), (None, [None] * 12)], ids=["set", "unset"]
+)
+def test_the_diagnostics_show_each_slots_export_price(entity, expected):
+    _, coord = _setup(_attrs(EXPORT_DAY), entity=entity)
+    coord.data = _run(coord._async_update_data())
+    coord.last_update_success = True
+    executor = SimpleNamespace(decisions=[], current_slot=lambda: None)
+    entry = SimpleNamespace(
+        data=dict(coord.entry.data),
+        options={},
+        runtime_data=SimpleNamespace(coordinator=coord, executor=executor),
+    )
+
+    dump = _run(async_get_config_entry_diagnostics(coord.hass, entry))
+
+    assert [slot["export_price"] for slot in dump["plan"]["slots"]] == expected
 
 
 # --- currency -----------------------------------------------------------------

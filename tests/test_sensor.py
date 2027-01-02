@@ -4,6 +4,8 @@ from types import SimpleNamespace
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 import pytest
+from test_coordinator import _coordinator as _real_coordinator
+from test_coordinator import _FakeHass
 
 from smart_battery_pilot.const import (
     ACTION_AUTO,
@@ -11,12 +13,15 @@ from smart_battery_pilot.const import (
     ACTION_EXPORT,
     ACTION_IDLE,
     ATTR_SLOTS,
+    CONF_EXPORT_PRICE_ENTITY,
+    CONF_FEED_IN_TARIFF,
 )
 from smart_battery_pilot.sensor import (
     ActualSavingsEurSensor,
     ActualSavingsKwhSensor,
     BatteryGrossSensor,
     ChargePlanSensor,
+    ConfigSensor,
     CurrentActionSensor,
     CurrentPriceSensor,
     NextActionSensor,
@@ -100,3 +105,15 @@ def test_declared_actions_cover_every_plan_action():
     planned = {ACTION_CHARGE, ACTION_AUTO, ACTION_IDLE, ACTION_EXPORT}
     assert planned <= set(CurrentActionSensor._attr_options)
     assert planned <= set(NextActionSensor._attr_options)
+
+
+@pytest.mark.parametrize(
+    ("options", "entity"),
+    [({CONF_EXPORT_PRICE_ENTITY: "sensor.export_price"}, "sensor.export_price"), ({}, None)],
+)
+def test_the_configuration_names_what_values_an_export(options, entity):
+    """The tariff alone would mislead while an export price entity replaces it."""
+    sensor = ConfigSensor(_real_coordinator(_FakeHass(), **{CONF_FEED_IN_TARIFF: 0.08}, **options))
+    attributes = sensor.extra_state_attributes
+    assert attributes["feed_in_tariff_eur_kwh"] == 0.08
+    assert attributes["export_price_entity"] == entity
