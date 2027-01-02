@@ -35,6 +35,7 @@ from .const import (
     CONF_EV_SOURCE,
     CONF_EV_THRESHOLD_W,
     CONF_EVCC_URL,
+    CONF_EXPORT_PRICE_ENTITY,
     CONF_EXTERNAL_CONTROL_ENTITY,
     CONF_FEED_IN_TARIFF,
     CONF_GRID_IMPORT_LIMIT_W,
@@ -170,6 +171,9 @@ def schema_prices(d: dict[str, Any], currency: str = DEFAULT_CURRENCY) -> vol.Sc
                 CONF_FEED_IN_TARIFF,
                 default=d.get(CONF_FEED_IN_TARIFF, scaled(DEFAULT_FEED_IN_TARIFF, currency)),
             ): _price_number(currency),
+            vol.Optional(
+                CONF_EXPORT_PRICE_ENTITY, description=_sugg(d.get(CONF_EXPORT_PRICE_ENTITY))
+            ): _ENTITY,
         }
     )
 
@@ -475,7 +479,12 @@ def schema_ev(d: dict[str, Any]) -> vol.Schema:
 
 
 STEP_FIELDS: dict[str, list[str]] = {
-    "prices": [CONF_PRICE_ENTITY, CONF_PRICE_OFFSET, CONF_FEED_IN_TARIFF],
+    "prices": [
+        CONF_PRICE_ENTITY,
+        CONF_PRICE_OFFSET,
+        CONF_FEED_IN_TARIFF,
+        CONF_EXPORT_PRICE_ENTITY,
+    ],
     "battery": [
         CONF_SOC_ENTITY,
         CONF_CAPACITY_KWH,
@@ -527,9 +536,12 @@ def _export_mode_is_reachable(merged: dict[str, Any]) -> bool:
     fixed feed-in tariff the sell price is that tariff, so a tariff at or below
     the spread makes export mathematically impossible - and the setting looks
     active while doing nothing. A tariff of 0 means "sell at market price",
-    which varies, so that case cannot be judged here.
+    which varies, so that case cannot be judged here. Neither can an export
+    price entity, which replaces the tariff.
     """
     if merged.get(CONF_DISCHARGE_MODE) != DISCHARGE_MODE_EXPORT:
+        return True
+    if merged.get(CONF_EXPORT_PRICE_ENTITY):
         return True
     feed_in = float(merged.get(CONF_FEED_IN_TARIFF, DEFAULT_FEED_IN_TARIFF) or 0.0)
     if feed_in <= 0:
@@ -640,6 +652,37 @@ def _validate_price_entity(hass, entity_id: str) -> str | None:
     return None
 
 
+def _price_entity_errors(hass, user_input: dict[str, Any]) -> dict[str, str]:
+    """Form errors for the price step's entities, each on its own field."""
+    errors: dict[str, str] = {}
+    for key in (CONF_PRICE_ENTITY, CONF_EXPORT_PRICE_ENTITY):
+        entity_id = user_input.get(key)
+        if entity_id and (error := _validate_price_entity(hass, entity_id)):
+            errors[key] = error
+    return errors
+
+
+def _new_currency_mismatch(
+    hass, user_input: dict[str, Any], confirmed: set[str]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Form errors and placeholders for a mismatch not shown yet, else empty.
+
+    One entity at a time, because both messages would share the placeholders.
+    What is returned counts as shown and is added to `confirmed`.
+    """
+    for key, field in (
+        (CONF_PRICE_ENTITY, "base"),
+        (CONF_EXPORT_PRICE_ENTITY, CONF_EXPORT_PRICE_ENTITY),
+    ):
+        entity_id = user_input.get(key)
+        if not entity_id or entity_id in confirmed:
+            continue
+        if mismatch := _currency_mismatch(hass, entity_id):
+            confirmed.add(entity_id)
+            return {field: "currency_mismatch"}, mismatch
+    return {}, {}
+
+
 class SBPConfigFlow(ConfigFlow, domain=DOMAIN):
     """Multi-step setup: prices -> battery -> control -> consumption -> pv."""
 
@@ -647,24 +690,20 @@ class SBPConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
-        # Price entity whose currency mismatch was shown once already.
-        self._currency_confirmed: str | None = None
+        # Price entities whose currency mismatch was shown once already.
+        self._currency_confirmed: set[str] = set()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Step 1: price source."""
         errors: dict[str, str] = {}
         placeholders: dict[str, str] = {}
         if user_input is not None:
-            entity_id = user_input[CONF_PRICE_ENTITY]
-            error = _validate_price_entity(self.hass, entity_id)
-            mismatch = None if error else _currency_mismatch(self.hass, entity_id)
-            if error:
-                errors[CONF_PRICE_ENTITY] = error
-            elif mismatch and self._currency_confirmed != entity_id:
-                self._currency_confirmed = entity_id
-                errors["base"] = "currency_mismatch"
-                placeholders = mismatch
-            else:
+            errors = _price_entity_errors(self.hass, user_input)
+            if not errors:
+                errors, placeholders = _new_currency_mismatch(
+                    self.hass, user_input, self._currency_confirmed
+                )
+            if not errors:
                 self._data.update(user_input)
                 return await self.async_step_battery()
         return self.async_show_form(
@@ -759,8 +798,8 @@ class SBPOptionsFlow(OptionsFlow):
         # "Discard what was learned" was chosen; carried out on apply, like
         # every other change in this dialog.
         self._reset_charge_rate = False
-        # Price entity whose currency mismatch was shown once already.
-        self._currency_confirmed: str | None = None
+        # Price entities whose currency mismatch was shown once already.
+        self._currency_confirmed: set[str] = set()
         # Our own name on purpose. Home Assistant 2024.11 never sets
         # `config_entry` on an options flow, and current cores refuse any
         # assignment to it - so the entry travels in through the constructor.
@@ -822,25 +861,22 @@ class SBPOptionsFlow(OptionsFlow):
     async def async_step_prices(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         placeholders: dict[str, str] = {}
+        shown = self._merged
         if user_input is not None:
-            entity_id = user_input[CONF_PRICE_ENTITY]
-            error = _validate_price_entity(self.hass, entity_id)
-            mismatch = None if error else _currency_mismatch(self.hass, entity_id)
-            if error:
-                errors[CONF_PRICE_ENTITY] = error
-            elif not _export_mode_is_reachable(self._would_be("prices", user_input)):
+            shown = self._would_be("prices", user_input)
+            errors = _price_entity_errors(self.hass, user_input)
+            if not errors and not _export_mode_is_reachable(shown):
                 errors["base"] = "export_spread_unreachable"
-            elif mismatch and self._currency_confirmed != entity_id:
-                self._currency_confirmed = entity_id
-                errors["base"] = "currency_mismatch"
-                placeholders = mismatch
-            else:
+            if not errors:
+                errors, placeholders = _new_currency_mismatch(
+                    self.hass, user_input, self._currency_confirmed
+                )
+            if not errors:
                 return await self._save_step("prices", user_input)
         return self.async_show_form(
             step_id="prices",
-            data_schema=schema_prices(
-                {**self._merged, **(user_input or {})}, hass_currency(self.hass)
-            ),
+            # As submitted: a cleared export price entity stays cleared.
+            data_schema=schema_prices(shown, hass_currency(self.hass)),
             errors=errors,
             description_placeholders=placeholders,
         )

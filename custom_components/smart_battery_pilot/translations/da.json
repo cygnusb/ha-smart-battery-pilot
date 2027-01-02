@@ -7,12 +7,14 @@
         "data": {
           "price_entity": "Entitet med prisprognose",
           "price_offset": "Pristillæg (nettarif, afgifter pr. kWh)",
-          "feed_in_tariff": "Afregningspris for salg (0 = markedspris; en fast pris under spreadet sælger aldrig)"
+          "feed_in_tariff": "Afregningspris for salg (0 = markedspris; en fast pris under spreadet sælger aldrig)",
+          "export_price_entity": "Entitet med salgspris (valgfri)"
         },
         "data_description": {
           "price_entity": "Entitet, der udstiller timepriser på el som en attributliste (f.eks. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Lægges til hver markedspris. Dækker typisk nettarif, afgifter og elhandlerens avance (f.eks. 0,12 pr. kWh i prissensorens valuta). Positivt = dyrere.",
-          "feed_in_tariff": "Hvad du får pr. kWh, der sælges til elnettet. 0 = variabel markedspris. En fast pris under spreadet udløser aldrig et salg."
+          "feed_in_tariff": "Hvad du får pr. kWh, der sælges til elnettet. 0 = variabel markedspris. En fast pris under spreadet udløser aldrig et salg.",
+          "export_price_entity": "Entitet med den pris, du får pr. kWh, der sælges til elnettet, som en prognose i de samme formater som entiteten med prisprognose. Erstatter afregningsprisen; pristillægget anvendes ikke. Perioder uden salgspris planlægges ikke til salg."
         }
       },
       "battery": {
@@ -108,12 +110,14 @@
         "data": {
           "price_entity": "Entitet med prisprognose",
           "price_offset": "Pristillæg (nettarif, afgifter pr. kWh)",
-          "feed_in_tariff": "Afregningspris for salg (0 = markedspris; en fast pris under spreadet sælger aldrig)"
+          "feed_in_tariff": "Afregningspris for salg (0 = markedspris; en fast pris under spreadet sælger aldrig)",
+          "export_price_entity": "Entitet med salgspris (valgfri)"
         },
         "data_description": {
           "price_entity": "Entitet, der udstiller timepriser på el som en attributliste (f.eks. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Lægges til hver markedspris. Dækker typisk nettarif, afgifter og elhandlerens avance (f.eks. 0,12 pr. kWh i prissensorens valuta). Positivt = dyrere.",
-          "feed_in_tariff": "Hvad du får pr. kWh, der sælges til elnettet. 0 = variabel markedspris. En fast pris under spreadet udløser aldrig et salg."
+          "feed_in_tariff": "Hvad du får pr. kWh, der sælges til elnettet. 0 = variabel markedspris. En fast pris under spreadet udløser aldrig et salg.",
+          "export_price_entity": "Entitet med den pris, du får pr. kWh, der sælges til elnettet, som en prognose i de samme formater som entiteten med prisprognose. Erstatter afregningsprisen; pristillægget anvendes ikke. Perioder uden salgspris planlægges ikke til salg."
         }
       },
       "battery": {

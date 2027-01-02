@@ -7,12 +7,14 @@
         "data": {
           "price_entity": "Kainų prognozės objektas",
           "price_offset": "Kainos priedas (tinklo ir kiti mokesčiai už kWh)",
-          "feed_in_tariff": "Atlygis už parduotą elektrą (0 = rinkos kaina; fiksuotas tarifas žemiau skirtumo niekada neparduoda)"
+          "feed_in_tariff": "Atlygis už parduotą elektrą (0 = rinkos kaina; fiksuotas tarifas žemiau skirtumo niekada neparduoda)",
+          "export_price_entity": "Pardavimo kainos objektas (nebūtina)"
         },
         "data_description": {
           "price_entity": "Objektas, pateikiantis valandines elektros kainas kaip atributų sąrašą (pvz., sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Pridedama prie kiekvienos rinkos kainos. Paprastai padengia tinklo mokesčius, mokesčius ir tiekėjo antkainį (pvz., 0,12 EUR/kWh). Teigiamas = brangiau.",
-          "feed_in_tariff": "Kiek uždirbi už kiekvieną į tinklą parduotą kWh. 0 = dinaminė rinkos kaina. Fiksuotas tarifas žemiau skirtumo niekada nesukels pardavimo."
+          "feed_in_tariff": "Kiek uždirbi už kiekvieną į tinklą parduotą kWh. 0 = dinaminė rinkos kaina. Fiksuotas tarifas žemiau skirtumo niekada nesukels pardavimo.",
+          "export_price_entity": "Objektas su kaina, kurią gauni už kiekvieną į tinklą parduotą kWh, pateikiama kaip prognozė tais pačiais formatais kaip kainų prognozės objekto. Pakeičia atlygį už parduotą elektrą; kainos priedas netaikomas. Intervalai be pardavimo kainos pardavimui neplanuojami."
         }
       },
       "battery": {
@@ -108,12 +110,14 @@
         "data": {
           "price_entity": "Kainų prognozės objektas",
           "price_offset": "Kainos priedas (tinklo ir kiti mokesčiai už kWh)",
-          "feed_in_tariff": "Atlygis už parduotą elektrą (0 = rinkos kaina; fiksuotas tarifas žemiau skirtumo niekada neparduoda)"
+          "feed_in_tariff": "Atlygis už parduotą elektrą (0 = rinkos kaina; fiksuotas tarifas žemiau skirtumo niekada neparduoda)",
+          "export_price_entity": "Pardavimo kainos objektas (nebūtina)"
         },
         "data_description": {
           "price_entity": "Objektas, pateikiantis valandines elektros kainas kaip atributų sąrašą (pvz., sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Pridedama prie kiekvienos rinkos kainos. Paprastai padengia tinklo mokesčius, mokesčius ir tiekėjo antkainį (pvz., 0,12 EUR/kWh). Teigiamas = brangiau.",
-          "feed_in_tariff": "Kiek uždirbi už kiekvieną į tinklą parduotą kWh. 0 = dinaminė rinkos kaina. Fiksuotas tarifas žemiau skirtumo niekada nesukels pardavimo."
+          "feed_in_tariff": "Kiek uždirbi už kiekvieną į tinklą parduotą kWh. 0 = dinaminė rinkos kaina. Fiksuotas tarifas žemiau skirtumo niekada nesukels pardavimo.",
+          "export_price_entity": "Objektas su kaina, kurią gauni už kiekvieną į tinklą parduotą kWh, pateikiama kaip prognozė tais pačiais formatais kaip kainų prognozės objekto. Pakeičia atlygį už parduotą elektrą; kainos priedas netaikomas. Intervalai be pardavimo kainos pardavimui neplanuojami."
         }
       },
       "battery": {

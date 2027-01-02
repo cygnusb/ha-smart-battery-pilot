@@ -33,6 +33,7 @@ from smart_battery_pilot.const import (
     CONF_EV_SOURCE,
     CONF_EV_THRESHOLD_W,
     CONF_EVCC_URL,
+    CONF_EXPORT_PRICE_ENTITY,
     CONF_EXTERNAL_CONTROL_ENTITY,
     CONF_FEED_IN_TARIFF,
     CONF_GRID_IMPORT_LIMIT_W,
@@ -1054,6 +1055,149 @@ def test_the_tuning_step_uses_the_currency_too():
     spread = _price_fields(result)[CONF_SPREAD_THRESHOLD]
     assert spread.config["unit_of_measurement"] == "HUF/kWh"
     assert spread.config["max"] == 400
+
+
+# --- export price entity --------------------------------------------------------
+
+
+TARIFF_PRICES_INPUT = {
+    CONF_PRICE_ENTITY: "sensor.price",
+    CONF_PRICE_OFFSET: 0.15,
+    CONF_FEED_IN_TARIFF: 0.08,
+}
+EXPORT_PRICES_INPUT = {**TARIFF_PRICES_INPUT, CONF_EXPORT_PRICE_ENTITY: "sensor.export_price"}
+
+
+def _past_price_attrs() -> dict:
+    past = datetime.now(TZ) - timedelta(days=2)
+    return {
+        "prices": [
+            {
+                "start_time": (past + timedelta(hours=i)).isoformat(),
+                "end_time": (past + timedelta(hours=i + 1)).isoformat(),
+                "marketprice": 100.0,
+            }
+            for i in range(24)
+        ]
+    }
+
+
+def _config_price_step(hass):
+    return _flow(hass).async_step_user
+
+
+def _options_price_step(hass):
+    return _options_flow(hass, _entry()).async_step_prices
+
+
+both_flows = pytest.mark.parametrize("price_step", [_config_price_step, _options_price_step])
+
+
+def _went_on(result) -> bool:
+    """The price step was accepted: next setup step, or back to the menu."""
+    return result["type"] == "menu" or result["step_id"] == "battery"
+
+
+@both_flows
+def test_the_export_price_entity_follows_the_tariff_and_is_optional(price_step):
+    hass = _FakeHass()
+    hass.states.set("sensor.price", _hourly_price_attrs())
+    step = price_step(hass)
+    fields = list(_price_fields(_run(step())))
+    assert fields[-2:] == [CONF_FEED_IN_TARIFF, CONF_EXPORT_PRICE_ENTITY]
+    assert _went_on(_run(step(dict(TARIFF_PRICES_INPUT))))
+
+
+@both_flows
+@pytest.mark.parametrize(
+    ("attributes", "error"),
+    [
+        (None, "entity_not_found"),
+        ({"totally": "unknown"}, "unsupported_price_format"),
+        (_past_price_attrs(), "no_future_prices"),
+    ],
+)
+def test_an_unusable_export_price_entity_is_rejected(price_step, attributes, error):
+    hass = _FakeHass()
+    hass.states.set("sensor.price", _hourly_price_attrs())
+    if attributes is not None:
+        hass.states.set("sensor.export_price", attributes)
+    result = _run(price_step(hass)(dict(EXPORT_PRICES_INPUT)))
+    assert result["errors"] == {CONF_EXPORT_PRICE_ENTITY: error}
+
+
+@both_flows
+def test_an_export_price_in_another_currency_is_pointed_out_once(price_step):
+    hass = _FakeHass(currency="EUR")
+    hass.states.set("sensor.price", _hourly_price_attrs())
+    hass.states.set("sensor.export_price", _sek_price_attrs())
+    step = price_step(hass)
+
+    first = _run(step(dict(EXPORT_PRICES_INPUT)))
+    # On its own field: the text says "this sensor".
+    assert first["errors"] == {CONF_EXPORT_PRICE_ENTITY: "currency_mismatch"}
+    assert first["description_placeholders"] == {"sensor_currency": "SEK", "ha_currency": "EUR"}
+    assert _suggested(first)[CONF_EXPORT_PRICE_ENTITY] == "sensor.export_price"
+
+    assert _went_on(_run(step(dict(EXPORT_PRICES_INPUT))))
+
+
+@both_flows
+def test_two_mismatched_currencies_are_each_pointed_out_once(price_step):
+    """One at a time, as they share the placeholders - and never in a circle."""
+    hass = _FakeHass(currency="EUR")
+    hass.states.set("sensor.price", _sek_price_attrs())
+    hass.states.set(
+        "sensor.export_price", {**_hourly_price_attrs(), "unit_of_measurement": "DKK/kWh"}
+    )
+    step = price_step(hass)
+
+    first = _run(step(dict(EXPORT_PRICES_INPUT)))
+    assert first["errors"] == {"base": "currency_mismatch"}
+    assert first["description_placeholders"]["sensor_currency"] == "SEK"
+    second = _run(step(dict(EXPORT_PRICES_INPUT)))
+    assert second["errors"] == {CONF_EXPORT_PRICE_ENTITY: "currency_mismatch"}
+    assert second["description_placeholders"]["sensor_currency"] == "DKK"
+    assert _went_on(_run(step(dict(EXPORT_PRICES_INPUT))))
+
+
+def test_the_export_price_entity_is_stored_and_clearing_it_stores_none():
+    hass = _FakeHass()
+    hass.states.set("sensor.price", _hourly_price_attrs())
+    hass.states.set("sensor.export_price", _hourly_price_attrs())
+    flow = _options_flow(hass, _entry())
+    _run(flow.async_step_prices(dict(EXPORT_PRICES_INPUT)))
+    stored = _run(flow.async_step_apply())["data"]
+    assert stored[CONF_EXPORT_PRICE_ENTITY] == "sensor.export_price"
+
+    flow = _options_flow(hass, _entry(**stored))
+    assert _suggested(_run(flow.async_step_prices()))[CONF_EXPORT_PRICE_ENTITY] == (
+        "sensor.export_price"
+    )
+    _run(flow.async_step_prices(dict(TARIFF_PRICES_INPUT)))
+    assert _run(flow.async_step_apply())["data"][CONF_EXPORT_PRICE_ENTITY] is None
+
+
+def test_a_tariff_below_the_spread_is_fine_while_the_export_price_entity_is_set():
+    """The tariff is not what export is valued at then."""
+    hass = _FakeHass()
+    hass.states.set("sensor.price", _hourly_price_attrs())
+    hass.states.set("sensor.export_price", _hourly_price_attrs())
+    flow = _options_flow(hass, _entry())
+    export_mode = {
+        CONF_SPREAD_THRESHOLD: 0.20,
+        CONF_DISCHARGE_MODE: DISCHARGE_MODE_EXPORT,
+        CONF_TRAINING_DAYS: 60,
+    }
+    assert _run(flow.async_step_prices(dict(EXPORT_PRICES_INPUT)))["type"] == "menu"
+    assert _run(flow.async_step_tuning(export_mode))["type"] == "menu"
+    assert _run(flow.async_step_prices(dict(EXPORT_PRICES_INPUT)))["type"] == "menu"
+
+    refused = _run(flow.async_step_prices(dict(TARIFF_PRICES_INPUT)))
+    assert refused["errors"] == {"base": "export_spread_unreachable"}
+    # Still cleared in the form shown again: the next submit must not bring
+    # the entity back unnoticed.
+    assert not _suggested(refused).get(CONF_EXPORT_PRICE_ENTITY)
 
 
 # --- hourly PV forecast entries --------------------------------------------------

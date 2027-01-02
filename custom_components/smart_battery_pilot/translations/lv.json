@@ -7,12 +7,14 @@
         "data": {
           "price_entity": "Cenu prognozes entītija",
           "price_offset": "Cenas piemaksa (tīkla maksas, nodokļi par kWh)",
-          "feed_in_tariff": "Atlīdzība par pārdoto elektrību (0 = tirgus cena; fiksēta likme zem starpības nekad nepārdod)"
+          "feed_in_tariff": "Atlīdzība par pārdoto elektrību (0 = tirgus cena; fiksēta likme zem starpības nekad nepārdod)",
+          "export_price_entity": "Pārdošanas cenas entītija (neobligāti)"
         },
         "data_description": {
           "price_entity": "Entītija, kas publicē elektroenerģijas stundu cenas kā atribūtu sarakstu (piem., sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Tiek pieskaitīts katrai tirgus cenai. Parasti sedz tīkla maksas, nodokļus un tirgotāja uzcenojumu (piem., 0,12 EUR/kWh). Pozitīvs = dārgāk.",
-          "feed_in_tariff": "Cik nopelni par katru tīklā pārdoto kWh. 0 = dinamiska tirgus cena. Fiksēta likme zem starpības nekad neizraisīs pārdošanu."
+          "feed_in_tariff": "Cik nopelni par katru tīklā pārdoto kWh. 0 = dinamiska tirgus cena. Fiksēta likme zem starpības nekad neizraisīs pārdošanu.",
+          "export_price_entity": "Entītija ar cenu, ko saņem par katru tīklā pārdoto kWh, kā prognoze tādos pašos formātos kā cenu prognozes entītijai. Aizstāj atlīdzību par pārdoto elektrību; cenas piemaksa netiek piemērota. Periodi bez pārdošanas cenas netiek plānoti pārdošanai."
         }
       },
       "battery": {
@@ -108,12 +110,14 @@
         "data": {
           "price_entity": "Cenu prognozes entītija",
           "price_offset": "Cenas piemaksa (tīkla maksas, nodokļi par kWh)",
-          "feed_in_tariff": "Atlīdzība par pārdoto elektrību (0 = tirgus cena; fiksēta likme zem starpības nekad nepārdod)"
+          "feed_in_tariff": "Atlīdzība par pārdoto elektrību (0 = tirgus cena; fiksēta likme zem starpības nekad nepārdod)",
+          "export_price_entity": "Pārdošanas cenas entītija (neobligāti)"
         },
         "data_description": {
           "price_entity": "Entītija, kas publicē elektroenerģijas stundu cenas kā atribūtu sarakstu (piem., sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Tiek pieskaitīts katrai tirgus cenai. Parasti sedz tīkla maksas, nodokļus un tirgotāja uzcenojumu (piem., 0,12 EUR/kWh). Pozitīvs = dārgāk.",
-          "feed_in_tariff": "Cik nopelni par katru tīklā pārdoto kWh. 0 = dinamiska tirgus cena. Fiksēta likme zem starpības nekad neizraisīs pārdošanu."
+          "feed_in_tariff": "Cik nopelni par katru tīklā pārdoto kWh. 0 = dinamiska tirgus cena. Fiksēta likme zem starpības nekad neizraisīs pārdošanu.",
+          "export_price_entity": "Entītija ar cenu, ko saņem par katru tīklā pārdoto kWh, kā prognoze tādos pašos formātos kā cenu prognozes entītijai. Aizstāj atlīdzību par pārdoto elektrību; cenas piemaksa netiek piemērota. Periodi bez pārdošanas cenas netiek plānoti pārdošanai."
         }
       },
       "battery": {

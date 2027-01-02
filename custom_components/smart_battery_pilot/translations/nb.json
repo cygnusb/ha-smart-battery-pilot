@@ -7,12 +7,14 @@
         "data": {
           "price_entity": "Entitet med prisprognose",
           "price_offset": "Pristillegg (nettleie, avgifter per kWh)",
-          "feed_in_tariff": "Innmatingstariff (0 = markedspris; en fast tariff under spreaden selger aldri)"
+          "feed_in_tariff": "Innmatingstariff (0 = markedspris; en fast tariff under spreaden selger aldri)",
+          "export_price_entity": "Entitet med innmatingspris (valgfritt)"
         },
         "data_description": {
           "price_entity": "Entitet som eksponerer timepriser på strøm som en attributtliste (f.eks. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Legges til hver markedspris. Dekker vanligvis nettleie, avgifter og strømleverandørens påslag (f.eks. 0,12 per kWh i prissensorens valuta). Positivt = dyrere.",
-          "feed_in_tariff": "Hva du får betalt per kWh som mates inn på nettet. 0 = flytende markedspris. En fast sats under spreaden utløser aldri innmating."
+          "feed_in_tariff": "Hva du får betalt per kWh som mates inn på nettet. 0 = flytende markedspris. En fast sats under spreaden utløser aldri innmating.",
+          "export_price_entity": "Entitet med prisen du får betalt per kWh som mates inn på nettet, som en prognose i de samme formatene som entiteten med prisprognose. Erstatter innmatingstariffen; pristillegget brukes ikke. Perioder uten innmatingspris planlegges ikke for innmating."
         }
       },
       "battery": {
@@ -108,12 +110,14 @@
         "data": {
           "price_entity": "Entitet med prisprognose",
           "price_offset": "Pristillegg (nettleie, avgifter per kWh)",
-          "feed_in_tariff": "Innmatingstariff (0 = markedspris; en fast tariff under spreaden selger aldri)"
+          "feed_in_tariff": "Innmatingstariff (0 = markedspris; en fast tariff under spreaden selger aldri)",
+          "export_price_entity": "Entitet med innmatingspris (valgfritt)"
         },
         "data_description": {
           "price_entity": "Entitet som eksponerer timepriser på strøm som en attributtliste (f.eks. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Legges til hver markedspris. Dekker vanligvis nettleie, avgifter og strømleverandørens påslag (f.eks. 0,12 per kWh i prissensorens valuta). Positivt = dyrere.",
-          "feed_in_tariff": "Hva du får betalt per kWh som mates inn på nettet. 0 = flytende markedspris. En fast sats under spreaden utløser aldri innmating."
+          "feed_in_tariff": "Hva du får betalt per kWh som mates inn på nettet. 0 = flytende markedspris. En fast sats under spreaden utløser aldri innmating.",
+          "export_price_entity": "Entitet med prisen du får betalt per kWh som mates inn på nettet, som en prognose i de samme formatene som entiteten med prisprognose. Erstatter innmatingstariffen; pristillegget brukes ikke. Perioder uten innmatingspris planlegges ikke for innmating."
         }
       },
       "battery": {
