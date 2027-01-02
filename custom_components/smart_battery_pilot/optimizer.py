@@ -196,7 +196,7 @@ def build_plan(slots: list[InputSlot], battery: BatteryState, config: OptimizerC
         _LOGGER.debug(
             "Planning %d slots %s .. %s: prices %.4f..%.4f EUR/kWh, demand %.2f kWh, "
             "stored %.2f of %.2f kWh usable (SOC %.1f%%, window %.0f-%.0f%%, floor %.0f%%), "
-            "eta %.3f, spread %.4f, mode %s, feed-in %.4f, charge factor %.2f",
+            "eta %.3f, spread %.4f, mode %s, feed-in %s, charge factor %.2f",
             n,
             label(0),
             label(n - 1),
@@ -212,7 +212,7 @@ def build_plan(slots: list[InputSlot], battery: BatteryState, config: OptimizerC
             eta,
             config.spread_threshold,
             config.discharge_mode,
-            config.feed_in_tariff,
+            "per slot" if config.export_price_per_slot else f"{config.feed_in_tariff:.4f}",
             charge_factor,
         )
 

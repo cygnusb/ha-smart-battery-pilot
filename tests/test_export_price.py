@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+import logging
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -175,3 +176,13 @@ def test_the_all_auto_fallback_reports_each_slot_export_price():
     plan = _auto_plan(_slots(export), IMPORT, [0.0] * 4, [0.0] * 4, _battery(), 10.0, [], [0.0] * 4)
 
     assert [slot.export_price for slot in plan.slots] == export
+
+
+@pytest.mark.parametrize(
+    ("per_slot", "expected"), [(True, "feed-in per slot,"), (False, "feed-in 0.0800,")]
+)
+def test_the_debug_log_names_the_feed_in_the_plan_uses(caplog, per_slot, expected):
+    caplog.set_level(logging.DEBUG, logger="smart_battery_pilot.optimizer")
+    build_plan(_slots(EXPORT), _battery(), _config(export_price_per_slot=per_slot))
+
+    assert expected in caplog.text

@@ -217,8 +217,9 @@ and as long as the import price exceeds what the surplus earns — which it does
 with every fixed feed-in tariff this integration targets — spending stored energy
 before a curtailment window is the better trade regardless. With export prices
 that change over the day, a surplus hour can pay more than an earlier cheap hour
-costs; the plan does not weigh that. Either way `estimated_savings` comes out a
-touch optimistic on sunny days, by at most the export value of the energy moved.
+costs; the plan does not weigh that. Either way `estimated_savings` comes out too
+high on sunny days, by at most the export value of the energy moved. On days with
+much surplus that can be a clear overstatement.
 
 ## Why a spread threshold?
 

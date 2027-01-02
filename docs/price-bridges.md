@@ -361,7 +361,7 @@ template:
             {%- set vat = 1.20 -%}
             {%- set ns = namespace(rows=[]) -%}
             {%- for r in state_attr('sensor.YOUR_MARKET_PRICE', 'raw_today') or [] if r.value is number -%}
-              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'value': ((r.value + fees) * vat) | round(5)}] -%}
+              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'end': r.end | default('', true) | string, 'value': ((r.value + fees) * vat) | round(5)}] -%}
             {%- endfor -%}
             {{ ns.rows }}
           raw_tomorrow: >-
@@ -369,7 +369,7 @@ template:
             {%- set vat = 1.20 -%}
             {%- set ns = namespace(rows=[]) -%}
             {%- for r in state_attr('sensor.YOUR_MARKET_PRICE', 'raw_tomorrow') or [] if r.value is number -%}
-              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'value': ((r.value + fees) * vat) | round(5)}] -%}
+              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'end': r.end | default('', true) | string, 'value': ((r.value + fees) * vat) | round(5)}] -%}
             {%- endfor -%}
             {{ ns.rows }}
           tomorrow_valid: "{{ state_attr('sensor.YOUR_MARKET_PRICE', 'tomorrow_valid') | bool(false) }}"
@@ -386,14 +386,14 @@ template:
             {%- set fee = 0.01 -%}
             {%- set ns = namespace(rows=[]) -%}
             {%- for r in state_attr('sensor.YOUR_MARKET_PRICE', 'raw_today') or [] if r.value is number -%}
-              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'value': (r.value - fee) | round(5)}] -%}
+              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'end': r.end | default('', true) | string, 'value': (r.value - fee) | round(5)}] -%}
             {%- endfor -%}
             {{ ns.rows }}
           raw_tomorrow: >-
             {%- set fee = 0.01 -%}
             {%- set ns = namespace(rows=[]) -%}
             {%- for r in state_attr('sensor.YOUR_MARKET_PRICE', 'raw_tomorrow') or [] if r.value is number -%}
-              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'value': (r.value - fee) | round(5)}] -%}
+              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'end': r.end | default('', true) | string, 'value': (r.value - fee) | round(5)}] -%}
             {%- endfor -%}
             {{ ns.rows }}
           tomorrow_valid: "{{ state_attr('sensor.YOUR_MARKET_PRICE', 'tomorrow_valid') | bool(false) }}"
@@ -412,6 +412,16 @@ source & offsets*:
 Before you switch, compare both sensors' `raw_today` values (Developer Tools →
 States) with your contract.
 
+* The market price sensor must deliver the bare market price. In the Nordpool
+  custom integration, turn off *Include VAT* (on by default) and leave the
+  template for additional costs at its default. Otherwise VAT counts twice in
+  the import price and ends up in the export price. A sensor set up in the UI
+  cannot be changed afterwards; add it again with these settings.
+* With the [Nord Pool bridge above](#official-nord-pool-integration) as the
+  source, the state of both sensors is based on the day's average, because that
+  is the bridge's state; plans only read the attributes.
+* Keep the `end` of each row. If a market price is missing, it leaves a gap in
+  the curve; without it, the previous price would be stretched over that slot.
 * The market price sensor must count in EUR/kWh, or in whole units of your own
   currency; then change `unit_of_measurement` in both sensors. If it delivers
   cents, divide `r.value` and the state by 100 before adding the fees.
