@@ -145,6 +145,29 @@ def merge_future_slots(slots: list[PriceSlot], now: datetime) -> list[PriceSlot]
     return [seen[key] for key in sorted(seen)]
 
 
+def align_prices(targets: list[PriceSlot], curve: list[PriceSlot]) -> list[float | None]:
+    """The price of `curve` in each target slot, weighted by overlap.
+
+    Matched by absolute time, so the two resolutions need not agree. None where
+    the curve leaves more than a second of a target uncovered.
+    """
+    spans = [(slot.start.timestamp(), slot.end.timestamp(), slot.price) for slot in curve]
+    aligned: list[float | None] = []
+    for target in targets:
+        start, end = target.start.timestamp(), target.end.timestamp()
+        covered = weighted = 0.0
+        for span_start, span_end, price in spans:
+            overlap = min(end, span_end) - max(start, span_start)
+            if overlap > 0:
+                covered += overlap
+                weighted += overlap * price
+        if covered <= 0 or end - start - covered > 1.0:
+            aligned.append(None)
+        else:
+            aligned.append(weighted / covered)
+    return aligned
+
+
 # Imported at the bottom to avoid circular imports.
 from .awattar import AWATTAR_ADAPTER
 from .entsoe import ENTSOE_ADAPTER
