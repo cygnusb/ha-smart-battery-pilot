@@ -7,12 +7,14 @@
         "data": {
           "price_entity": "Hinnaprognoosi olem",
           "price_offset": "Hinnalisand (võrgutasud, maksud kWh kohta)",
-          "feed_in_tariff": "Müügihind (0 = turuhind; fikseeritud hind alla hinnavahemiku ei müü kunagi)"
+          "feed_in_tariff": "Müügihind (0 = turuhind; fikseeritud hind alla hinnavahemiku ei müü kunagi)",
+          "export_price_entity": "Müügihinna prognoosi olem (valikuline)"
         },
         "data_description": {
           "price_entity": "Olem, mis avaldab elektri tunnihinnad atribuutide loendina (nt sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Lisatakse igale turuhinnale. Katab tavaliselt võrgutasud, maksud ja müüja marginaali (nt 0,12 EUR/kWh). Positiivne = kallim.",
-          "feed_in_tariff": "Mida teenid iga võrku müüdud kWh eest. 0 = dünaamiline turuhind. Fikseeritud hind alla hinnavahemiku ei käivita kunagi müüki."
+          "feed_in_tariff": "Mida teenid iga võrku müüdud kWh eest. 0 = dünaamiline turuhind. Fikseeritud hind alla hinnavahemiku ei käivita kunagi müüki.",
+          "export_price_entity": "Olem hinnaga, mille saad iga võrku müüdud kWh eest, prognoosina samades vormingutes nagu hinnaprognoosi olem. Asendab eespool määratud müügihinna; hinnalisa ei rakendata. Perioode, millel selles prognoosis hinda pole, müügiks ei planeerita."
         }
       },
       "battery": {
@@ -108,12 +110,14 @@
         "data": {
           "price_entity": "Hinnaprognoosi olem",
           "price_offset": "Hinnalisand (võrgutasud, maksud kWh kohta)",
-          "feed_in_tariff": "Müügihind (0 = turuhind; fikseeritud hind alla hinnavahemiku ei müü kunagi)"
+          "feed_in_tariff": "Müügihind (0 = turuhind; fikseeritud hind alla hinnavahemiku ei müü kunagi)",
+          "export_price_entity": "Müügihinna prognoosi olem (valikuline)"
         },
         "data_description": {
           "price_entity": "Olem, mis avaldab elektri tunnihinnad atribuutide loendina (nt sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Lisatakse igale turuhinnale. Katab tavaliselt võrgutasud, maksud ja müüja marginaali (nt 0,12 EUR/kWh). Positiivne = kallim.",
-          "feed_in_tariff": "Mida teenid iga võrku müüdud kWh eest. 0 = dünaamiline turuhind. Fikseeritud hind alla hinnavahemiku ei käivita kunagi müüki."
+          "feed_in_tariff": "Mida teenid iga võrku müüdud kWh eest. 0 = dünaamiline turuhind. Fikseeritud hind alla hinnavahemiku ei käivita kunagi müüki.",
+          "export_price_entity": "Olem hinnaga, mille saad iga võrku müüdud kWh eest, prognoosina samades vormingutes nagu hinnaprognoosi olem. Asendab eespool määratud müügihinna; hinnalisa ei rakendata. Perioode, millel selles prognoosis hinda pole, müügiks ei planeerita."
         }
       },
       "battery": {

@@ -47,7 +47,10 @@ vendor configurations.
    integration that exposes the price list as a sensor attribute. Integrations
    that only offer the forecast through a service call (such as the official
    Home Assistant Tibber and Nord Pool integrations) need a small
-   [bridge sensor](docs/price-bridges.md).
+   [bridge sensor](docs/price-bridges.md). If your export price changes over the
+   day too, an optional
+   [export price entity](docs/configuration.md#export-price-entity) values every
+   export slot at its own price.
 2. **Consumption forecast** — a lightweight model (pure Python, no heavy ML
    dependencies) is trained daily from your Home Assistant history: hour of
    day, weekday/weekend and optionally outdoor temperature (heat pump aware).
@@ -154,7 +157,7 @@ and are off until you switch them on:
 | `sensor.…_charge_plan`                   | Full plan as `slots` attribute               |
 | `sensor.…_plan_status`                   | Plan validity (`ok` / `no_price_data` / …)   |
 | `sensor.…_estimated_savings`             | Plan vs. doing nothing, over the horizon     |
-| `sensor.…_actual_savings_eur`            | **Battery benefit (net)** — what the battery is worth, pilot or not: discharge at the import price, minus charge cost (grid at import, PV at feed-in). Entity id kept from before the rename |
+| `sensor.…_actual_savings_eur`            | **Battery benefit (net)** — what the battery is worth, pilot or not: discharge at the import price, minus charge cost (grid at import, PV at what exporting it would have earned). Entity id kept from before the rename |
 | `sensor.…_battery_gross_eur`             | **Battery benefit (gross)** — discharge at the grid price, no charge cost deducted |
 | `sensor.…_pilot_savings_eur`             | **Pilot savings** — what the pilot itself added: energy it charged from the grid or held back, credited when used (`pending_kwh`: not used yet). 0.00 while it only runs `auto` |
 | `sensor.…_actual_savings_kwh`            | Accumulated kWh (discharge − charge)         |

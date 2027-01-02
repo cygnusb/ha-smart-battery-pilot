@@ -53,7 +53,7 @@ still produced a plan:
 |---|---|
 | `plan_worse_than_baseline` | The plan came out worse than doing nothing, so the all-`auto` plan is used instead ([step 8](optimizer.md#algorithm)). |
 | `reserve_refill_incomplete` | The refill deadline is too short for the charge power to bring the SOC back up to the [backup reserve](configuration.md#backup-reserve). |
-| `export_spread_unreachable` | Export mode is on, but no slot sells for more than the minimum spread, so no export can be planned. |
+| `export_spread_unreachable` | Export mode is on, but no slot sells for more than the minimum spread, so no export can be planned. With an export price entity this is normal on days without a high enough export price. |
 
 ## Common questions
 
@@ -90,7 +90,7 @@ blocked (`idle`) only when the energy would otherwise run short for a pricier
 slot later. So "cheap" and "expensive" are always relative to the rest of the
 known curve, and there is no absolute price threshold: holding energy back
 through a cheap hour that nothing pricier follows usually means the next PV
-surplus no longer fits and is exported at the feed-in tariff. In slots whose
+surplus no longer fits and is exported instead. In slots whose
 price (including the offset) is zero or negative, the battery never covers the
 house.
 

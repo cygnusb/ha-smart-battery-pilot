@@ -7,12 +7,14 @@
         "data": {
           "price_entity": "Hintaennusteen entiteetti",
           "price_offset": "Hinnan lisä (siirtomaksut, verot per kWh)",
-          "feed_in_tariff": "Syöttötariffi (0 = markkinahinta; kiinteä tariffi spreadin alapuolella ei koskaan myy)"
+          "feed_in_tariff": "Syöttötariffi (0 = markkinahinta; kiinteä tariffi spreadin alapuolella ei koskaan myy)",
+          "export_price_entity": "Myyntihinnan entiteetti (valinnainen)"
         },
         "data_description": {
           "price_entity": "Entiteetti, joka julkaisee sähkön tuntihinnat attribuuttilistana (esim. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Lisätään jokaiseen markkinahintaan. Kattaa yleensä siirtomaksut, verot ja myyjän katteen (esim. 0,12 EUR/kWh). Positiivinen = kalliimpi.",
-          "feed_in_tariff": "Mitä ansaitset jokaisesta verkkoon myydystä kWh:sta. 0 = dynaaminen markkinahinta. Kiinteä hinta spreadin alapuolella ei koskaan laukaise myyntiä."
+          "feed_in_tariff": "Mitä ansaitset jokaisesta verkkoon myydystä kWh:sta. 0 = dynaaminen markkinahinta. Kiinteä hinta spreadin alapuolella ei koskaan laukaise myyntiä.",
+          "export_price_entity": "Entiteetti, joka sisältää hinnan, jonka saat jokaisesta verkkoon myydystä kWh:sta, ennusteena samoissa muodoissa kuin hintaennusteen entiteetti. Korvaa syöttötariffin; hinnan lisää ei käytetä. Jaksoja, joilla ei ole myyntihintaa, ei suunnitella myyntiin."
         }
       },
       "battery": {
@@ -108,12 +110,14 @@
         "data": {
           "price_entity": "Hintaennusteen entiteetti",
           "price_offset": "Hinnan lisä (siirtomaksut, verot per kWh)",
-          "feed_in_tariff": "Syöttötariffi (0 = markkinahinta; kiinteä tariffi spreadin alapuolella ei koskaan myy)"
+          "feed_in_tariff": "Syöttötariffi (0 = markkinahinta; kiinteä tariffi spreadin alapuolella ei koskaan myy)",
+          "export_price_entity": "Myyntihinnan entiteetti (valinnainen)"
         },
         "data_description": {
           "price_entity": "Entiteetti, joka julkaisee sähkön tuntihinnat attribuuttilistana (esim. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Lisätään jokaiseen markkinahintaan. Kattaa yleensä siirtomaksut, verot ja myyjän katteen (esim. 0,12 EUR/kWh). Positiivinen = kalliimpi.",
-          "feed_in_tariff": "Mitä ansaitset jokaisesta verkkoon myydystä kWh:sta. 0 = dynaaminen markkinahinta. Kiinteä hinta spreadin alapuolella ei koskaan laukaise myyntiä."
+          "feed_in_tariff": "Mitä ansaitset jokaisesta verkkoon myydystä kWh:sta. 0 = dynaaminen markkinahinta. Kiinteä hinta spreadin alapuolella ei koskaan laukaise myyntiä.",
+          "export_price_entity": "Entiteetti, joka sisältää hinnan, jonka saat jokaisesta verkkoon myydystä kWh:sta, ennusteena samoissa muodoissa kuin hintaennusteen entiteetti. Korvaa syöttötariffin; hinnan lisää ei käytetä. Jaksoja, joilla ei ole myyntihintaa, ei suunnitella myyntiin."
         }
       },
       "battery": {

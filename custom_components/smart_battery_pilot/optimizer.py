@@ -74,6 +74,9 @@ class OptimizerConfig:
     # Import surcharge already included in slot prices (EUR/kWh). Subtracted
     # again when valuing grid export, which does not collect those fees.
     price_offset: float = 0.0
+    # Export is valued at each slot's own `export_price`; feed_in_tariff and
+    # price_offset then play no part in it.
+    export_price_per_slot: bool = False
     # Deadline for refilling a backup reserve the SOC is below.
     reserve_refill_hours: float = 12.0
     # Another controller holds the battery while the car charges (EV policy
@@ -95,6 +98,8 @@ class InputSlot:
     ev_kwh: float = 0.0
     # The EV policy keeps the house battery out of this slot's session.
     battery_blocked: bool = False
+    # Own export price of the slot (EUR/kWh); None when none is known.
+    export_price: float | None = None
 
 
 @dataclass(slots=True)
@@ -115,6 +120,7 @@ class PlanSlot:
     soc_forecast: float = 0.0  # SOC at end of slot, percent
     ev_kwh: float = 0.0
     battery_blocked: bool = False
+    export_price: float | None = None
 
     # Both comparisons go through timestamps on purpose. Comparing two aware
     # datetimes that share one tzinfo object is documented to ignore the
@@ -190,7 +196,7 @@ def build_plan(slots: list[InputSlot], battery: BatteryState, config: OptimizerC
         _LOGGER.debug(
             "Planning %d slots %s .. %s: prices %.4f..%.4f EUR/kWh, demand %.2f kWh, "
             "stored %.2f of %.2f kWh usable (SOC %.1f%%, window %.0f-%.0f%%, floor %.0f%%), "
-            "eta %.3f, spread %.4f, mode %s, feed-in %.4f, charge factor %.2f",
+            "eta %.3f, spread %.4f, mode %s, feed-in %s, charge factor %.2f",
             n,
             label(0),
             label(n - 1),
@@ -206,7 +212,7 @@ def build_plan(slots: list[InputSlot], battery: BatteryState, config: OptimizerC
             eta,
             config.spread_threshold,
             config.discharge_mode,
-            config.feed_in_tariff,
+            "per slot" if config.export_price_per_slot else f"{config.feed_in_tariff:.4f}",
             charge_factor,
         )
 
@@ -271,6 +277,10 @@ def build_plan(slots: list[InputSlot], battery: BatteryState, config: OptimizerC
         return levels, curtailed
 
     def _export_sell_price(i: int) -> float:
+        if config.export_price_per_slot:
+            # Without a known price a slot is never worth exporting in.
+            price = slots[i].export_price
+            return -math.inf if price is None else price
         if config.feed_in_tariff > 0:
             return config.feed_in_tariff
         return prices[i] - config.price_offset
@@ -674,6 +684,7 @@ def build_plan(slots: list[InputSlot], battery: BatteryState, config: OptimizerC
                     soc_forecast=round(floor + levels[i] / capacity * 100.0, 1),
                     ev_kwh=round(slot.ev_kwh, 3),
                     battery_blocked=blocked[i],
+                    export_price=slot.export_price,
                 )
             )
 
@@ -812,6 +823,7 @@ def _auto_plan(
                 soc_forecast=round(floor + levels[i] / battery.capacity_kwh * 100.0, 1),
                 ev_kwh=round(slot.ev_kwh, 3),
                 battery_blocked=slot.battery_blocked and slot.ev_kwh > 0,
+                export_price=slot.export_price,
             )
         )
     return plan

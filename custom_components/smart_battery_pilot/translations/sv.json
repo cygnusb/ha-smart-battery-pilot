@@ -7,12 +7,14 @@
         "data": {
           "price_entity": "Entitet med prisprognos",
           "price_offset": "Prispåslag (nätavgifter, skatter per kWh)",
-          "feed_in_tariff": "Ersättning för såld el (0 = marknadspris; en fast ersättning under spreaden säljer aldrig)"
+          "feed_in_tariff": "Ersättning för såld el (0 = marknadspris; en fast ersättning under spreaden säljer aldrig)",
+          "export_price_entity": "Entitet med försäljningspris (valfritt)"
         },
         "data_description": {
           "price_entity": "Entitet som exponerar timpriser på el som en attributlista (t.ex. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Läggs till varje marknadspris. Täcker vanligtvis nätavgifter, skatter och elhandlarens påslag (t.ex. 0,12 per kWh i prissensorns valuta). Positivt = dyrare.",
-          "feed_in_tariff": "Vad du får betalt per kWh som säljs till elnätet. 0 = rörligt marknadspris. En fast ersättning under spreaden utlöser aldrig någon försäljning."
+          "feed_in_tariff": "Vad du får betalt per kWh som säljs till elnätet. 0 = rörligt marknadspris. En fast ersättning under spreaden utlöser aldrig någon försäljning.",
+          "export_price_entity": "Entitet med priset du får betalt per kWh som säljs till elnätet, som en prognos i samma format som entiteten med prisprognos. Används i stället för ersättningen för såld el; prispåslaget tillämpas inte. Perioder utan försäljningspris planeras inte för försäljning."
         }
       },
       "battery": {
@@ -108,12 +110,14 @@
         "data": {
           "price_entity": "Entitet med prisprognos",
           "price_offset": "Prispåslag (nätavgifter, skatter per kWh)",
-          "feed_in_tariff": "Ersättning för såld el (0 = marknadspris; en fast ersättning under spreaden säljer aldrig)"
+          "feed_in_tariff": "Ersättning för såld el (0 = marknadspris; en fast ersättning under spreaden säljer aldrig)",
+          "export_price_entity": "Entitet med försäljningspris (valfritt)"
         },
         "data_description": {
           "price_entity": "Entitet som exponerar timpriser på el som en attributlista (t.ex. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Läggs till varje marknadspris. Täcker vanligtvis nätavgifter, skatter och elhandlarens påslag (t.ex. 0,12 per kWh i prissensorns valuta). Positivt = dyrare.",
-          "feed_in_tariff": "Vad du får betalt per kWh som säljs till elnätet. 0 = rörligt marknadspris. En fast ersättning under spreaden utlöser aldrig någon försäljning."
+          "feed_in_tariff": "Vad du får betalt per kWh som säljs till elnätet. 0 = rörligt marknadspris. En fast ersättning under spreaden utlöser aldrig någon försäljning.",
+          "export_price_entity": "Entitet med priset du får betalt per kWh som säljs till elnätet, som en prognos i samma format som entiteten med prisprognos. Används i stället för ersättningen för såld el; prispåslaget tillämpas inte. Perioder utan försäljningspris planeras inte för försäljning."
         }
       },
       "battery": {

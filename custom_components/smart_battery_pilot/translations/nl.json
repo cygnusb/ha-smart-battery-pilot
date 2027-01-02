@@ -7,12 +7,14 @@
         "data": {
           "price_entity": "Entiteit met prijsprognose",
           "price_offset": "Prijsopslag (netbeheerkosten, belastingen per kWh)",
-          "feed_in_tariff": "Terugleververgoeding (0 = marktprijs; een vast tarief onder de spread levert nooit terug)"
+          "feed_in_tariff": "Terugleververgoeding (0 = marktprijs; een vast tarief onder de spread levert nooit terug)",
+          "export_price_entity": "Entiteit met terugleverprijs (optioneel)"
         },
         "data_description": {
           "price_entity": "Entiteit die uurprijzen voor elektriciteit als attribuutlijst publiceert (bijv. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Wordt bij elke marktprijs opgeteld. Dekt doorgaans netbeheerkosten, belastingen en de marge van je leverancier (bijv. 0,12 EUR/kWh). Positief = duurder.",
-          "feed_in_tariff": "Wat je verdient per kWh die je aan het net teruglevert. 0 = dynamische marktprijs. Een vast tarief onder de spread (standaard 0,20) leidt nooit tot teruglevering."
+          "feed_in_tariff": "Wat je verdient per kWh die je aan het net teruglevert. 0 = dynamische marktprijs. Een vast tarief onder de spread (standaard 0,20) leidt nooit tot teruglevering.",
+          "export_price_entity": "Entiteit met de prijs die je per teruggeleverde kWh ontvangt, als prognose in dezelfde formaten als de entiteit met prijsprognose. Vervangt de terugleververgoeding; de prijsopslag wordt niet toegepast. Periodes zonder terugleverprijs worden niet voor teruglevering ingepland."
         }
       },
       "battery": {
@@ -108,12 +110,14 @@
         "data": {
           "price_entity": "Entiteit met prijsprognose",
           "price_offset": "Prijsopslag (netbeheerkosten, belastingen per kWh)",
-          "feed_in_tariff": "Terugleververgoeding (0 = marktprijs; een vast tarief onder de spread levert nooit terug)"
+          "feed_in_tariff": "Terugleververgoeding (0 = marktprijs; een vast tarief onder de spread levert nooit terug)",
+          "export_price_entity": "Entiteit met terugleverprijs (optioneel)"
         },
         "data_description": {
           "price_entity": "Entiteit die uurprijzen voor elektriciteit als attribuutlijst publiceert (bijv. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Wordt bij elke marktprijs opgeteld. Dekt doorgaans netbeheerkosten, belastingen en de marge van je leverancier (bijv. 0,12 EUR/kWh). Positief = duurder.",
-          "feed_in_tariff": "Wat je verdient per kWh die je aan het net teruglevert. 0 = dynamische marktprijs. Een vast tarief onder de spread (standaard 0,20) leidt nooit tot teruglevering."
+          "feed_in_tariff": "Wat je verdient per kWh die je aan het net teruglevert. 0 = dynamische marktprijs. Een vast tarief onder de spread (standaard 0,20) leidt nooit tot teruglevering.",
+          "export_price_entity": "Entiteit met de prijs die je per teruggeleverde kWh ontvangt, als prognose in dezelfde formaten als de entiteit met prijsprognose. Vervangt de terugleververgoeding; de prijsopslag wordt niet toegepast. Periodes zonder terugleverprijs worden niet voor teruglevering ingepland."
         }
       },
       "battery": {

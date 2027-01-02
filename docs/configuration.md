@@ -10,11 +10,39 @@ Every setup step and option in detail. For a first installation, start with
 | Field | Description |
 |---|---|
 | Price forecast entity | Entity of your tariff integration holding the price forecast in its attributes. Supported formats are detected automatically: **Nordpool** (`raw_today`/`raw_tomorrow`; `price_in_cents` or ct/öre/cEUR units are scaled to whole currency units per kWh), **EPEX Spot** (`data` with `price_eur_per_mwh`/`price_ct_per_kwh`), **ENTSO-E** (`prices` with `time`/`price`; the declared unit decides the scale, so a sensor configured for cents is converted too), **aWATTar** (`marketprice` entries) and plain **hourly arrays** (`today`/`tomorrow` float lists). Arrays may hold 23, 24 or 25 values (96 / 92 / 100 at quarter-hour resolution) — on the two clock-change days a local day is not 24 hours long, and the grid follows the real day. |
-| Price offset | Fixed surcharge added to every market price: grid fees, taxes, levies (e.g. `0.187` EUR/kWh in Germany). Self-consumption decisions use the *total* import price you actually pay. Grid export is valued at the feed-in tariff, or at the raw market price when the tariff is `0` — the import surcharge is not treated as export revenue. |
-| Feed-in tariff | What you earn per exported kWh. `0` means the market price is used (dynamic feed-in): the price entity's value without the price offset. The planner only uses it in the export discharge mode. The [battery benefit](optimizer.md#savings-estimate) uses it in every mode, to value the PV energy the battery stores instead of exporting it. If the price entity already delivers the final consumer price (offset `0`), enter a fixed feed-in tariff; `0` would value every exported kWh at the full consumer price, and the battery benefit would charge stored PV at it. |
+| Price offset | Fixed surcharge added to every market price: grid fees, taxes, levies (e.g. `0.187` EUR/kWh in Germany). Self-consumption decisions use the *total* import price you actually pay. Grid export is valued at the [export price entity](#export-price-entity) if there is one, else at the feed-in tariff, or at the raw market price when the tariff is `0` — the import surcharge is not treated as export revenue. |
+| Feed-in tariff | What you earn per exported kWh. `0` means the market price is used (dynamic feed-in): the price entity's value without the price offset. The planner only uses it in the export discharge mode. The [battery benefit](optimizer.md#savings-estimate) uses it in every mode, to value the PV energy the battery stores instead of exporting it. If the price entity already delivers the final consumer price (offset `0`), enter a fixed feed-in tariff or select an export price entity; `0` would value every exported kWh at the full consumer price, and the battery benefit would charge stored PV at it. |
+| Export price entity | Optional. Entity with the price you receive per exported kWh, as a forecast in any format the price forecast entity may have. It replaces the feed-in tariff, and the price offset is not applied to it. See [Export price entity](#export-price-entity). |
 
 If your integration is not recognized, create a template sensor with `today`/
 `tomorrow` attributes as plain price arrays — that format is always accepted.
+
+#### Export price entity
+
+For contracts whose export price changes over the day but is not simply "import
+price minus a fixed amount", for example because VAT applies only to what you
+buy. Then the gap between the two prices differs from slot to slot, and neither
+a fixed tariff nor the offset can describe it. If your provider's integration
+has no such sensor, build one:
+[import and export price from one market price](price-bridges.md#import-and-export-price-from-one-market-price).
+
+* **Precedence.** While the entity is set, its curve replaces the feed-in
+  tariff. The price offset is not applied: the entity has to deliver what you
+  are actually paid. Zero and negative prices are valid. Clear the field to
+  return to the feed-in tariff.
+* **Resolution.** The two curves may differ, for example hourly import and
+  15-minute export prices. Export prices are matched by time, and a longer
+  import slot gets their time-weighted mean.
+* **Gaps.** A slot whose export price is missing, even for part of the slot, is
+  never planned for export. If the entity is unavailable, in an unknown format
+  or implausible, that holds for every slot, and the log gets a warning.
+  Everything else is planned as usual.
+* **Savings.** The [battery benefit](optimizer.md#savings-estimate) values
+  stored PV and exported energy at the export price of the slot in which the
+  energy moved, in every discharge mode. Where that price is missing, the
+  feed-in tariff applies, or the price entity's value minus the offset when the
+  tariff is `0`. With a price entity that delivers the final consumer price,
+  therefore keep your average feed-in price in the tariff field.
 
 #### Price sources without forecast attributes
 
@@ -30,7 +58,7 @@ Tibber and Nord Pool integrations and for Belgian prices.
 
 Keep the native resolution (for example 15 minutes). If the service returns the
 final consumer price, leave the price offset at `0` so fees are not counted twice,
-and enter a fixed feed-in tariff.
+and enter a fixed feed-in tariff or select an [export price entity](#export-price-entity).
 
 The alternative is a price integration that exposes the attributes, such as the
 Nordpool custom integration, with fees and taxes covered by the price offset. That
@@ -65,12 +93,12 @@ earlier keeps the values it has — review the price offset, feed-in tariff and
 spread once. A changed currency setting takes effect after reloading the
 integration.
 
-When the price entity declares a currency of its own (a `currency` attribute,
-or a unit such as `SEK/kWh`) that differs from Home Assistant's, you are told
-in three places: the price step of the config and options flow points it out
-once (submitting again goes on anyway), a repair appears under *Settings →
-Repairs* until both currencies match, and the log gets a warning. Planning
-carries on unchanged in the meantime.
+When the price entity or the export price entity declares a currency of its own
+(a `currency` attribute, or a unit such as `SEK/kWh`) that differs from Home
+Assistant's, you are told in three places: the price step of the config and
+options flow points it out once (submitting again goes on anyway), a repair
+appears under *Settings → Repairs* until both currencies match, and the log gets
+a warning. Planning carries on unchanged in the meantime.
 
 ### 2. Battery parameters
 
@@ -245,7 +273,7 @@ setup can be reviewed and changed later — each section shows the currently
 configured entities/values pre-filled:
 
 * **Optimizer tuning** — spread, discharge mode, training days
-* **Price source & offsets** — price entity, price offset, feed-in tariff
+* **Price source & offsets** — price entity, price offset, feed-in tariff, optional export price entity
 * **Battery parameters** — SOC entity, capacity, power limits, SOC window, efficiency
 * **Control scripts** — the four action scripts
 * **Consumption & temperature** — consumption sensor, temperature, heat pump
@@ -262,7 +290,8 @@ them). Saving reloads the integration and recomputes the plan.
 |---|---|---|
 | Minimum price spread | 0.20 EUR/kWh | Grid charging only happens if `discharge price > charge price / efficiency + spread`. Raise it to be more conservative (fewer cycles), lower it to arbitrage more aggressively. |
 | Discharge mode | Self-consumption | `Self-consumption`: the battery only ever covers the house load. `Export`: additionally force-discharge into the grid during extreme price peaks — requires the force-discharge script. **Check your tariff/regulatory situation before enabling export.** |
-| Price offset / feed-in tariff | – | Same as in the config flow. Feed-in `0` uses the market price for export. A fixed tariff at or below the spread (default 0.20 EUR/kWh) could never schedule export, so the options flow refuses that combination instead of letting the setting look active while doing nothing. |
+| Price offset / feed-in tariff | – | Same as in the config flow. Feed-in `0` uses the market price for export. A fixed tariff at or below the spread (default 0.20 EUR/kWh) could never schedule export, so the options flow refuses that combination instead of letting the setting look active while doing nothing. It does not while an export price entity is set. |
+| Export price entity | – | Same as in the config flow: replaces the feed-in tariff with a price per slot, without the price offset. Slots it does not cover are never planned for export. Clear it to return to the tariff. See [Export price entity](#export-price-entity). |
 | Training days | 60 | History window for the consumption model. |
 
 ### Cold-weather charging

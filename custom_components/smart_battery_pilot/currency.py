@@ -53,6 +53,11 @@ def currency_issue_id(entry_id: str) -> str:
     return f"currency_mismatch_{entry_id}"
 
 
+def export_currency_issue_id(entry_id: str) -> str:
+    """The same repair for an entry's export price entity."""
+    return f"export_currency_mismatch_{entry_id}"
+
+
 def hass_currency(hass: Any) -> str:
     """The ISO code Home Assistant is set to, upper case."""
     return str(hass.config.currency or DEFAULT_CURRENCY).upper()

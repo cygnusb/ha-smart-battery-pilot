@@ -12,6 +12,7 @@ the placeholders to your setup.
 | Official Home Assistant **Nord Pool** integration | [automation + MQTT sensor](#official-nord-pool-integration) |
 | Official Home Assistant **Tibber** integration | [trigger template sensor](#official-tibber-integration) |
 | **Belgian electricity prices** (`be_electricity_prices`, custom integration) | [template sensor](#belgian-electricity-prices-be_electricity_prices) |
+| A market price, with different formulas for buying and selling | [two template sensors](#import-and-export-price-from-one-market-price) |
 
 ## Bridges that deliver the final price
 
@@ -22,13 +23,16 @@ includes the grid fees). Two settings follow from that:
 * **Price offset `0`**, so fees and taxes are not counted twice. Whatever you
   pay on top of the published price, such as grid fees billed separately, still
   belongs in the offset.
-* **A fixed feed-in tariff.** A feed-in of `0` means "market price minus the
-  price offset". With a final-price curve and an offset of `0`, that would value
-  every exported kWh at the full consumer price. In self-consumption mode the plan
-  does not change, but the battery benefit then charges every kWh of stored PV
-  at that price, so the benefit comes out too low (see
-  [Price source](configuration.md#1-price-source)). Enter your average feed-in
-  price instead.
+* **A fixed feed-in tariff, or an export price entity.** A feed-in of `0` means
+  "market price minus the price offset". With a final-price curve and an offset
+  of `0`, that would value every exported kWh at the full consumer price. In
+  self-consumption mode the plan does not change, but the battery benefit then
+  charges every kWh of stored PV at that price, so the benefit comes out too low
+  (see [Price source](configuration.md#1-price-source)). The simple way out is
+  to enter your average feed-in price instead. If your export price changes over
+  the day, an [export price entity](configuration.md#export-price-entity) is the
+  exact one; keep the average as the tariff, it fills in where the export curve
+  has a gap.
 
 Then check the [minimum price spread](configuration.md#options-settings--integrations--configure)
 against the new curve: a final-price curve usually swings by a different
@@ -253,7 +257,7 @@ template:
 entity. The pilot reads it as plain hourly arrays (`hourly_arrays` in the
 diagnostics). The first sensor is not in a format the pilot reads. When the
 Tibber price already contains everything you pay per kWh, set the price offset
-to `0` and a fixed feed-in tariff, see
+to `0` and enter a fixed feed-in tariff or select an export price entity, see
 [bridges that deliver the final price](#bridges-that-deliver-the-final-price);
 fees billed separately stay in the offset.
 
@@ -305,8 +309,122 @@ template:
 ```
 
 Select `sensor.be_price_curve` as the price entity, with the price offset at
-`0` and a fixed feed-in tariff, see
+`0` and a fixed feed-in tariff or an export price entity, see
 [bridges that deliver the final price](#bridges-that-deliver-the-final-price).
 Before you switch, compare the bridge's `raw_today` values (Developer Tools →
 States) with what the integration shows. Both 15-minute and hourly contracts
 work, since the pilot takes the slot length from the timestamps.
+
+## Import and export price from one market price
+
+Written by the maintainer with invented numbers, and tested with hourly and
+15-minute prices.
+
+With many dynamic contracts both prices follow the same market price, but by
+different formulas, for example:
+
+* import: `(market price + fees) * VAT`
+* export: `market price - fee`
+
+Because VAT is a percentage, the gap between the two grows with the market
+price. With the numbers of the example below (fees 0.12, VAT 20 %, export fee
+0.01):
+
+| Market price | Import | Export | Gap |
+|---|---|---|---|
+| 0.05 | 0.204 | 0.04 | 0.164 |
+| 0.30 | 0.504 | 0.29 | 0.214 |
+
+Neither the price offset nor a fixed feed-in tariff can express that. Two
+template sensors can: one for what you pay, one for what you are paid. They read
+the `raw_today` / `raw_tomorrow` lists of a Nordpool-style sensor, such as the
+Nordpool custom integration or the [bridge above](#official-nord-pool-integration).
+
+**1. Create the sensors** (`configuration.yaml`). Replace
+`sensor.YOUR_MARKET_PRICE` and put your own contract's numbers into the `set`
+lines:
+
+```yaml
+template:
+  - sensor:
+      - name: Import price curve
+        unique_id: import_price_curve
+        unit_of_measurement: EUR/kWh
+        availability: "{{ has_value('sensor.YOUR_MARKET_PRICE') }}"
+        state: >-
+          {%- set fees = 0.12 -%}
+          {%- set vat = 1.20 -%}
+          {{ ((states('sensor.YOUR_MARKET_PRICE') | float + fees) * vat) | round(5) }}
+        attributes:
+          raw_today: >-
+            {%- set fees = 0.12 -%}
+            {%- set vat = 1.20 -%}
+            {%- set ns = namespace(rows=[]) -%}
+            {%- for r in state_attr('sensor.YOUR_MARKET_PRICE', 'raw_today') or [] if r.value is number -%}
+              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'end': r.end | default('', true) | string, 'value': ((r.value + fees) * vat) | round(5)}] -%}
+            {%- endfor -%}
+            {{ ns.rows }}
+          raw_tomorrow: >-
+            {%- set fees = 0.12 -%}
+            {%- set vat = 1.20 -%}
+            {%- set ns = namespace(rows=[]) -%}
+            {%- for r in state_attr('sensor.YOUR_MARKET_PRICE', 'raw_tomorrow') or [] if r.value is number -%}
+              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'end': r.end | default('', true) | string, 'value': ((r.value + fees) * vat) | round(5)}] -%}
+            {%- endfor -%}
+            {{ ns.rows }}
+          tomorrow_valid: "{{ state_attr('sensor.YOUR_MARKET_PRICE', 'tomorrow_valid') | bool(false) }}"
+
+      - name: Export price curve
+        unique_id: export_price_curve
+        unit_of_measurement: EUR/kWh
+        availability: "{{ has_value('sensor.YOUR_MARKET_PRICE') }}"
+        state: >-
+          {%- set fee = 0.01 -%}
+          {{ (states('sensor.YOUR_MARKET_PRICE') | float - fee) | round(5) }}
+        attributes:
+          raw_today: >-
+            {%- set fee = 0.01 -%}
+            {%- set ns = namespace(rows=[]) -%}
+            {%- for r in state_attr('sensor.YOUR_MARKET_PRICE', 'raw_today') or [] if r.value is number -%}
+              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'end': r.end | default('', true) | string, 'value': (r.value - fee) | round(5)}] -%}
+            {%- endfor -%}
+            {{ ns.rows }}
+          raw_tomorrow: >-
+            {%- set fee = 0.01 -%}
+            {%- set ns = namespace(rows=[]) -%}
+            {%- for r in state_attr('sensor.YOUR_MARKET_PRICE', 'raw_tomorrow') or [] if r.value is number -%}
+              {%- set ns.rows = ns.rows + [{'start': r.start | string, 'end': r.end | default('', true) | string, 'value': (r.value - fee) | round(5)}] -%}
+            {%- endfor -%}
+            {{ ns.rows }}
+          tomorrow_valid: "{{ state_attr('sensor.YOUR_MARKET_PRICE', 'tomorrow_valid') | bool(false) }}"
+```
+
+**2. Select them** in the price step of the setup, or under *Configure → Price
+source & offsets*:
+
+* `sensor.import_price_curve` as the price forecast entity
+* price offset `0`, since the fees are already in the curve
+* `sensor.export_price_curve` as the
+  [export price entity](configuration.md#export-price-entity)
+* your average export price as the feed-in tariff; it only fills in where the
+  export curve has a gap
+
+Before you switch, compare both sensors' `raw_today` values (Developer Tools →
+States) with your contract.
+
+* The market price sensor must deliver the bare market price. In the Nordpool
+  custom integration, turn off *Include VAT* (on by default) and leave the
+  template for additional costs at its default. Otherwise VAT counts twice in
+  the import price and ends up in the export price. A sensor set up in the UI
+  cannot be changed afterwards; add it again with these settings.
+* With the [Nord Pool bridge above](#official-nord-pool-integration) as the
+  source, the state of both sensors is based on the day's average, because that
+  is the bridge's state; plans only read the attributes.
+* Keep the `end` of each row. If a market price is missing, it leaves a gap in
+  the curve; without it, the previous price would be stretched over that slot.
+* The market price sensor must count in EUR/kWh, or in whole units of your own
+  currency; then change `unit_of_measurement` in both sensors. If it delivers
+  cents, divide `r.value` and the state by 100 before adding the fees.
+* The export price may go below zero; the pilot then does not sell in those
+  slots. If your contract never pays less than zero, use
+  `[r.value - fee, 0] | max | round(5)`.

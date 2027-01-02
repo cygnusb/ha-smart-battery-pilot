@@ -97,6 +97,9 @@ async def async_get_config_entry_diagnostics(
                 "end": slot.end.isoformat(),
                 "action": slot.action,
                 "price": round(slot.price, 4),
+                "export_price": (
+                    None if slot.export_price is None else round(slot.export_price, 4)
+                ),
                 "net_demand_kwh": round(slot.net_demand_kwh, 3),
                 "pv_kwh": round(slot.pv_kwh, 3),
                 "power_w": slot.power_w,

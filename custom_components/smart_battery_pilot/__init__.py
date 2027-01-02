@@ -24,7 +24,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .coordinator import SBPCoordinator
-from .currency import currency_issue_id
+from .currency import currency_issue_id, export_currency_issue_id
 from .executor import PlanExecutor
 from .health import ALL_CHECKS, issue_id
 
@@ -191,6 +191,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SBPConfigEntry) -> bool
     if not runtime.reloading:
         # A disabled or removed entry has no price check left to clear it.
         ir.async_delete_issue(hass, DOMAIN, currency_issue_id(entry.entry_id))
+        ir.async_delete_issue(hass, DOMAIN, export_currency_issue_id(entry.entry_id))
         for check in ALL_CHECKS:
             ir.async_delete_issue(hass, DOMAIN, issue_id(entry.entry_id, check))
         remaining = [
@@ -206,4 +207,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SBPConfigEntry) -> bool
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Drop the entry's stored model and savings totals."""
+    # Only a loaded entry is unloaded first. One whose setup is being retried
+    # after a reload would leave the repair behind.
+    ir.async_delete_issue(hass, DOMAIN, export_currency_issue_id(entry.entry_id))
     await Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry.entry_id}").async_remove()

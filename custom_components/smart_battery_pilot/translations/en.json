@@ -7,12 +7,14 @@
         "data": {
           "price_entity": "Price forecast entity",
           "price_offset": "Price offset (grid fees, taxes per kWh)",
-          "feed_in_tariff": "Feed-in tariff (0 = market price; a fixed tariff below the spread never exports)"
+          "feed_in_tariff": "Feed-in tariff (0 = market price; a fixed tariff below the spread never exports)",
+          "export_price_entity": "Export price entity (optional)"
         },
         "data_description": {
           "price_entity": "Entity that exposes hourly electricity prices as an attribute list (e.g. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Added to every market price. Typically covers grid fees, taxes and your supplier's margin (e.g. 0.12 EUR/kWh). Positive = more expensive.",
-          "feed_in_tariff": "What you earn per kWh exported to the grid. 0 = dynamic market price. A fixed rate below the spread (default 0.20) will never trigger an export."
+          "feed_in_tariff": "What you earn per kWh exported to the grid. 0 = dynamic market price. A fixed rate below the spread (default 0.20) will never trigger an export.",
+          "export_price_entity": "Entity with the price you receive per exported kWh, as a forecast in the same formats as the price entity. Replaces the feed-in tariff; the price offset is not applied. Slots without an export price are not planned for export."
         }
       },
       "battery": {
@@ -108,12 +110,14 @@
         "data": {
           "price_entity": "Price forecast entity",
           "price_offset": "Price offset (grid fees, taxes per kWh)",
-          "feed_in_tariff": "Feed-in tariff (0 = market price; a fixed tariff below the spread never exports)"
+          "feed_in_tariff": "Feed-in tariff (0 = market price; a fixed tariff below the spread never exports)",
+          "export_price_entity": "Export price entity (optional)"
         },
         "data_description": {
           "price_entity": "Entity that exposes hourly electricity prices as an attribute list (e.g. sensor.nordpool_kwh_de_eur_3_10_025).",
           "price_offset": "Added to every market price. Typically covers grid fees, taxes and your supplier's margin (e.g. 0.12 EUR/kWh). Positive = more expensive.",
-          "feed_in_tariff": "What you earn per kWh exported to the grid. 0 = dynamic market price. A fixed rate below the spread (default 0.20) will never trigger an export."
+          "feed_in_tariff": "What you earn per kWh exported to the grid. 0 = dynamic market price. A fixed rate below the spread (default 0.20) will never trigger an export.",
+          "export_price_entity": "Entity with the price you receive per exported kWh, as a forecast in the same formats as the price entity. Replaces the feed-in tariff; the price offset is not applied. Slots without an export price are not planned for export."
         }
       },
       "battery": {

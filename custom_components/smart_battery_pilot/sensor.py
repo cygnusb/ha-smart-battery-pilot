@@ -18,6 +18,7 @@ from .const import (
     CONF_CAPACITY_KWH,
     CONF_DISCHARGE_MODE,
     CONF_EFFICIENCY,
+    CONF_EXPORT_PRICE_ENTITY,
     CONF_EXTERNAL_CONTROL_ENTITY,
     CONF_FEED_IN_TARIFF,
     CONF_MAX_SOC,
@@ -377,6 +378,8 @@ class ConfigSensor(SBPEntity, SensorEntity):
             "discharge_mode": c(CONF_DISCHARGE_MODE, DEFAULT_DISCHARGE_MODE),
             "price_offset_eur_kwh": c(CONF_PRICE_OFFSET, DEFAULT_PRICE_OFFSET),
             "feed_in_tariff_eur_kwh": c(CONF_FEED_IN_TARIFF, DEFAULT_FEED_IN_TARIFF),
+            # Replaces the tariff while it is set.
+            "export_price_entity": c(CONF_EXPORT_PRICE_ENTITY),
             # The *_eur keys above predate other currencies and stay for
             # templates that read them; their values are in this currency.
             "currency": self.coordinator.currency,
