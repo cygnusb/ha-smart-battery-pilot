@@ -766,10 +766,9 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
 
         plan = await self.hass.async_add_executor_job(build_plan, input_slots, battery, config)
         if "export_spread_unreachable" in plan.warnings and export_price_entity:
-            _LOGGER.warning(
-                "Export mode is on but no slot's sell price from %s beats the "
-                "spread (%.3f %s/kWh). Check that entity's prices, or lower the "
-                "spread.",
+            # A normal day with prices that change, unlike a fixed tariff.
+            _LOGGER.debug(
+                "Export mode is on but no slot's sell price from %s beats the spread (%.3f %s/kWh)",
                 export_price_entity,
                 config.spread_threshold,
                 self.currency,
@@ -966,7 +965,14 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             # The adapters drop what ended before the time they are given. A
             # finer export curve would lose the past part of the running import
             # slot, which then counts as a gap and stops an export half way.
-            curve = self._read_export_curve(entity_id, slots[0].start.astimezone(now.tzinfo))
+            # Not before today's midnight, though: a curve without dates is
+            # dated by that time, and would be read a day off.
+            since = max(
+                slots[0].start.astimezone(now.tzinfo),
+                now.replace(hour=0, minute=0, second=0, microsecond=0),
+                key=datetime.timestamp,
+            )
+            curve = self._read_export_curve(entity_id, since)
             prices = align_prices(slots, curve)
         except Exception as err:  # noqa: BLE001
             # By type: the message may carry a price that differs every time.

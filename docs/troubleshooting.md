@@ -53,7 +53,7 @@ still produced a plan:
 |---|---|
 | `plan_worse_than_baseline` | The plan came out worse than doing nothing, so the all-`auto` plan is used instead ([step 8](optimizer.md#algorithm)). |
 | `reserve_refill_incomplete` | The refill deadline is too short for the charge power to bring the SOC back up to the [backup reserve](configuration.md#backup-reserve). |
-| `export_spread_unreachable` | Export mode is on, but no slot sells for more than the minimum spread, so no export can be planned. |
+| `export_spread_unreachable` | Export mode is on, but no slot sells for more than the minimum spread, so no export can be planned. With an export price entity this is normal on days without a high enough export price. |
 
 ## Common questions
 

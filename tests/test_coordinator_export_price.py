@@ -107,6 +107,23 @@ def test_the_running_slot_keeps_its_price_when_the_export_curve_is_finer():
     assert _export_prices(data) == [pytest.approx(0.25)] + [pytest.approx(0.20)] * 11
 
 
+def test_a_date_less_curve_means_today_while_a_slot_from_yesterday_runs():
+    """Such a curve is dated by the time it is parsed with. The running slot
+    began yesterday, which would shift every price by a day."""
+    block = MIDNIGHT - 2 * HOUR
+    six = MIDNIGHT + 6 * HOUR
+    slots = [
+        PriceSlot(start=block, end=six, price=0.10),
+        *(PriceSlot(start=six + i * HOUR, end=six + (i + 1) * HOUR, price=0.10) for i in range(3)),
+    ]
+    _, coord = _setup({"today": EXPORT_DAY, "tomorrow": [0.50] * 24})
+
+    prices = coord._read_export_prices(slots, MIDNIGHT + HOUR)
+
+    # Nothing says what 22:00 to midnight earned, so the block has no price.
+    assert prices == [None, *(pytest.approx(price) for price in EXPORT_DAY[6:9])]
+
+
 def test_naive_export_times_are_local_even_if_the_import_curve_is_in_utc():
     utc_start = NOON.astimezone(UTC)
     slots = [PriceSlot(start=utc_start, end=utc_start + HOUR, price=0.10)]
@@ -194,16 +211,19 @@ def test_without_the_entity_the_tariff_still_rules():
     assert "export" in _actions(data)
 
 
-@pytest.mark.parametrize("entity", [EXPORT, None])
-def test_an_unreachable_spread_names_what_sets_the_sell_price(entity, caplog):
+@pytest.mark.parametrize(("entity", "level"), [(EXPORT, logging.DEBUG), (None, logging.WARNING)])
+def test_an_unreachable_spread_is_only_a_warning_with_a_fixed_tariff(entity, level, caplog):
+    """A day whose export prices never pay is normal, a tariff that never does is not."""
     _, coord = _setup(_attrs([0.01] * 24), entity=entity, **{CONF_FEED_IN_TARIFF: 0.01})
 
-    with caplog.at_level(logging.WARNING):
-        _run(coord._async_update_data())
+    with caplog.at_level(logging.DEBUG):
+        data = _run(coord._async_update_data())
 
-    (message,) = [r.getMessage() for r in caplog.records if "beats the spread" in r.getMessage()]
-    assert (EXPORT in message) is (entity is not None)
-    assert ("feed-in" in message) is (entity is None)
+    (record,) = [r for r in caplog.records if "beats the spread" in r.getMessage()]
+    assert record.levelno == level
+    assert (EXPORT in record.getMessage()) is (entity is not None)
+    assert ("feed-in" in record.getMessage()) is (entity is None)
+    assert "export_spread_unreachable" in data.plan.warnings
 
 
 @pytest.mark.parametrize(
