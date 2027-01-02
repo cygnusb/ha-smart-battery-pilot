@@ -249,6 +249,8 @@ class _LedgerMark:
     # Backup reserve in force (None: off). The battery may not spend what lies
     # below it anyway, so an idle slot cannot have held that energy back.
     reserve_soc: float | None = None
+    # What export earned in the slot; None: see `_export_value`.
+    export_price: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -370,12 +372,12 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
         self._prev_charge_kwh: float | None = None
         self._prev_discharge_kwh: float | None = None
         self._prev_savings_at: datetime | None = None
-        # (timestamp, import price, applied action) samples covering the span
-        # since the last accumulation. The plan only ever holds future slots,
-        # so the price and mode that were in force while the energy actually
-        # moved cannot be recovered from it afterwards - they have to be
-        # recorded as they happen.
-        self._conditions: list[tuple[float, float, str | None]] = []
+        # (timestamp, import price, export price, applied action) samples
+        # covering the span since the last accumulation. The plan only ever
+        # holds future slots, so the prices and mode that were in force while
+        # the energy actually moved cannot be recovered from it afterwards -
+        # they have to be recorded as they happen.
+        self._conditions: list[tuple[float, float, float | None, str | None]] = []
         # Entities already warned about an unexpected unit. The check runs on
         # every update, so without this one misconfigured meter writes the same
         # warning to the log twice an hour forever.
@@ -2016,7 +2018,7 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             self._note_conditions(self.data.plan, dt_util.now())
 
     def _note_conditions(self, plan: Plan, now: datetime) -> None:
-        """Append (time, price, action) unless nothing changed since the last one.
+        """Append (time, price, export price, action) unless nothing changed since the last one.
 
         Only the savings accounting reads these, and only it trims them - so
         without meters configured nothing would ever clear the list.
@@ -2025,7 +2027,7 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
         if not self._has_energy_entities():
             return
         self._ledger_step(plan, now)
-        sample = (now.timestamp(), self._price_for_now(plan, now), self._effective_action())
+        sample = (now.timestamp(), *self._prices_for_now(plan, now), self._effective_action())
         if self._conditions and self._conditions[-1][1:] == sample[1:]:
             return
         self._conditions.append(sample)
@@ -2037,7 +2039,7 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
     def _trim_conditions(self, before: float) -> None:
         """Drop samples fully superseded by the one covering `before`."""
         keep = 0
-        for i, (ts, _, _) in enumerate(self._conditions):
+        for i, (ts, _, _, _) in enumerate(self._conditions):
             if ts <= before:
                 keep = i
             else:
@@ -2055,21 +2057,21 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
 
         start_ts, end_ts = start.timestamp(), end.timestamp()
         charge_w = discharge_w = total = 0.0
-        for i, (ts, price, action) in enumerate(self._conditions):
+        for i, (ts, price, export_price, action) in enumerate(self._conditions):
             nxt = self._conditions[i + 1][0] if i + 1 < len(self._conditions) else float("inf")
             span = min(nxt, end_ts) - max(ts, start_ts)
             if span <= 0:
                 continue
-            charge_w += self._charge_unit_price(price, action) * span
-            discharge_w += self._discharge_unit_price(price, action) * span
+            charge_w += self._charge_unit_price(price, action, export_price) * span
+            discharge_w += self._discharge_unit_price(price, action, export_price) * span
             total += span
         if total <= 0:
             # Degenerate span (two reads at the same instant): the freshest
             # sample is the best available answer.
-            _, price, action = self._conditions[-1]
+            _, price, export_price, action = self._conditions[-1]
             return IntervalPrices(
-                self._charge_unit_price(price, action),
-                self._discharge_unit_price(price, action),
+                self._charge_unit_price(price, action, export_price),
+                self._discharge_unit_price(price, action, export_price),
             )
         return IntervalPrices(charge_w / total, discharge_w / total)
 
@@ -2166,6 +2168,7 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             demand_kw=max(0.0, slot.net_demand_kwh) / hours if slot and hours > 0 else 0.0,
             ev_hold=self._ev_hold_active,
             reserve_soc=self.reserve_state()[0],
+            export_price=slot.export_price if slot else None,
         )
         prev, self._ledger_mark = self._ledger_mark, mark
         if prev is None:
@@ -2191,7 +2194,7 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             if holdable is not None:
                 self.pilot_ledger.book_hold(prev.demand_kw * elapsed_h, prev.price, eta, holdable)
         if d_discharge > 0:
-            value = self._export_value(prev.price) if prev.action == ACTION_EXPORT else prev.price
+            value = self._discharge_unit_price(prev.price, prev.action, prev.export_price)
             gain = self.pilot_ledger.book_discharge(d_discharge, value, eta)
             if gain:
                 _LOGGER.debug(
@@ -2204,24 +2207,32 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             self.pilot_ledger.cap(stored)
         self.schedule_persist()
 
-    def _price_for_now(self, plan: Plan, now: datetime) -> float:
-        """Price of the plan slot covering `now`."""
-        return next((slot.price for slot in plan.slots if slot.covers(now)), 0.0)
+    def _prices_for_now(self, plan: Plan, now: datetime) -> tuple[float, float | None]:
+        """Import and export price of the plan slot covering `now`."""
+        return next(
+            ((slot.price, slot.export_price) for slot in plan.slots if slot.covers(now)),
+            (0.0, None),
+        )
 
-    def _export_value(self, import_price: float) -> float:
-        """What a kWh handed to the grid is worth: feed-in, else market price.
+    def _export_value(self, import_price: float, export_price: float | None = None) -> float:
+        """What a kWh handed to the grid is worth: the slot's own export price
+        where it has one, else feed-in, else market price.
 
         Mirrors the optimizer's `_export_sell_price`: with no feed-in tariff
         the export earns the raw market price, so the import surcharge baked
         into the slot price has to come off again.
         """
+        if export_price is not None:
+            return export_price
         feed_in = float(self.conf(CONF_FEED_IN_TARIFF, DEFAULT_FEED_IN_TARIFF))
         if feed_in > 0:
             return feed_in
         return import_price - float(self.conf(CONF_PRICE_OFFSET, DEFAULT_PRICE_OFFSET))
 
-    def _charge_unit_price(self, import_price: float, action: str | None) -> float:
-        """Grid charge costs the import price; PV charge costs the feed-in.
+    def _charge_unit_price(
+        self, import_price: float, action: str | None, export_price: float | None = None
+    ) -> float:
+        """Grid charge costs the import price; PV charge what exporting it earns.
 
         `action` is the mode that was in force while the energy moved, not the
         one in force when the meter happened to be read - the executor has
@@ -2235,9 +2246,11 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             # the expensive case - valuing unknown charge at the feed-in tariff
             # would book grid energy at a fraction of what it cost.
             return import_price
-        return self._export_value(import_price)
+        return self._export_value(import_price, export_price)
 
-    def _discharge_unit_price(self, import_price: float, action: str | None) -> float:
+    def _discharge_unit_price(
+        self, import_price: float, action: str | None, export_price: float | None = None
+    ) -> float:
         """Self-consumption avoids an import; an export slot only earns the sale.
 
         Crediting exported energy at the import price would book German
@@ -2245,7 +2258,7 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
         grid actually pays for it.
         """
         if action == ACTION_EXPORT:
-            return self._export_value(import_price)
+            return self._export_value(import_price, export_price)
         return import_price
 
     def _store_payload(self) -> dict[str, Any]:

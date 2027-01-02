@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 import logging
+import math
 
 from homeassistant.helpers import issue_registry
 import pytest
-from test_coordinator import _coordinator, _FakeHass, _loaded_entry, _run
+from test_coordinator import _coordinator, _FakeHass, _loaded_entry, _plan_slot, _run
 
 from smart_battery_pilot import async_remove_entry, async_unload_entry
 from smart_battery_pilot import coordinator as coordinator_module
 from smart_battery_pilot.const import (
+    ACTION_AUTO,
+    ACTION_CHARGE,
+    ACTION_EXPORT,
     CONF_DISCHARGE_MODE,
     CONF_EXPORT_PRICE_ENTITY,
     CONF_FEED_IN_TARIFF,
@@ -20,6 +25,7 @@ from smart_battery_pilot.const import (
 )
 from smart_battery_pilot.coordinator import MAX_PLAUSIBLE_PRICE_EUR_KWH
 from smart_battery_pilot.currency import currency_issue_id, export_currency_issue_id
+from smart_battery_pilot.optimizer import Plan
 from smart_battery_pilot.price_adapters.base import PriceSlot
 
 TZ = timezone(timedelta(hours=1))
@@ -363,3 +369,86 @@ def test_removing_an_entry_that_never_finished_reloading_drops_the_repair():
     _run(async_remove_entry(_FakeHass(), _loaded_entry("test")))
 
     assert EXPORT_ISSUE not in issue_registry.issues
+
+
+# --- savings ------------------------------------------------------------------
+
+
+def _slot(action, export_price, start=NOON, hours=1.0, price=0.40):
+    return replace(_plan_slot(action, price, start, hours), export_price=export_price)
+
+
+def _meters(hass, charge, discharge):
+    hass.states.set("sensor.charge_energy", charge)
+    hass.states.set("sensor.discharge_energy", discharge)
+
+
+def _savings_coordinator():
+    hass = _FakeHass()
+    hass.states.set("sensor.soc", 90.0)
+    _meters(hass, 0.0, 0.0)
+    return hass, _coordinator(hass, **{CONF_FEED_IN_TARIFF: 0.08})
+
+
+@pytest.mark.parametrize(
+    ("action", "charged", "discharged", "export_price", "benefit"),
+    [
+        pytest.param(ACTION_EXPORT, 0.0, 1.0, 0.70, 0.70, id="sold"),
+        pytest.param(ACTION_EXPORT, 0.0, 1.0, None, 0.08, id="sold-without-a-price"),
+        pytest.param(ACTION_AUTO, 1.0, 0.0, 0.10, -0.10, id="pv-stored"),
+        pytest.param(ACTION_AUTO, 1.0, 0.0, 0.0, 0.0, id="pv-stored-at-zero"),
+        pytest.param(ACTION_AUTO, 1.0, 0.0, -0.05, 0.05, id="pv-stored-at-a-negative-price"),
+        pytest.param(ACTION_AUTO, 1.0, 0.0, None, -0.08, id="pv-stored-without-a-price"),
+    ],
+)
+@pytest.mark.parametrize("minutes", [30, 0], ids=["interval", "same-instant"])
+def test_the_battery_benefit_uses_the_slots_export_price(
+    action, charged, discharged, export_price, benefit, minutes
+):
+    hass, coord = _savings_coordinator()
+    plan = Plan(slots=[_slot(action, export_price)])
+    coord.last_applied = action
+
+    coord._update_actual_savings(plan, NOON)
+    _meters(hass, charged, discharged)
+    coord._update_actual_savings(plan, NOON + timedelta(minutes=minutes))
+
+    assert coord._acc_savings_eur == pytest.approx(benefit)
+
+
+def test_a_change_of_only_the_export_price_splits_the_interval():
+    hass, coord = _savings_coordinator()
+    half = NOON + QUARTER
+    plan = Plan(slots=[_slot("auto", 0.10, NOON, 0.25), _slot("auto", 0.30, half, 0.25)])
+    coord.last_applied = ACTION_AUTO
+
+    coord._update_actual_savings(plan, NOON)
+    coord._note_conditions(plan, half)
+    _meters(hass, 1.0, 0.0)
+    coord._update_actual_savings(plan, half + QUARTER)
+
+    assert coord._acc_savings_eur == pytest.approx(-0.20)
+
+
+@pytest.mark.parametrize("next_export_price", [0.70, 0.05, None])
+def test_the_pilot_earns_the_export_price_of_the_slot_it_sold_in(next_export_price):
+    hass, coord = _savings_coordinator()
+    plan = Plan(
+        slots=[
+            _slot("charge", 0.20, NOON, price=0.25),
+            _slot("export", 0.70, NOON + HOUR),
+            _slot("auto", next_export_price, NOON + 2 * HOUR),
+        ]
+    )
+
+    coord._last_applied = ACTION_CHARGE
+    coord._note_conditions(plan, NOON)
+    _meters(hass, 1.0, 0.0)
+    coord._last_applied = ACTION_EXPORT
+    coord._note_conditions(plan, NOON + HOUR)
+    _meters(hass, 1.0, 1.0)
+    coord._last_applied = ACTION_AUTO
+    coord._note_conditions(plan, NOON + 2 * HOUR)
+
+    eta = math.sqrt(0.9)
+    assert coord.pilot_ledger.savings_eur == pytest.approx(0.70 * eta - 0.25 / eta)
