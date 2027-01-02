@@ -965,16 +965,21 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
             # The adapters drop what ended before the time they are given. A
             # finer export curve would lose the past part of the running import
             # slot, which then counts as a gap and stops an export half way.
-            # Not before today's midnight, though: a curve without dates is
-            # dated by that time, and would be read a day off.
+            # Always a time of today, though: a curve without dates is dated
+            # by it, and would be read a day off.
             since = max(
-                slots[0].start.astimezone(now.tzinfo),
+                min(slots[0].start.astimezone(now.tzinfo), now, key=datetime.timestamp),
                 now.replace(hour=0, minute=0, second=0, microsecond=0),
                 key=datetime.timestamp,
             )
             curve = self._read_export_curve(entity_id, since)
             prices = align_prices(slots, curve)
         except Exception as err:  # noqa: BLE001
+            if not self.hass.is_running:
+                # Still starting: the price integration may simply not be
+                # loaded yet. Not remembered, so a lasting fault is warned about.
+                _LOGGER.debug("Export prices from %s not ready yet: %s", entity_id, err)
+                return nothing
             # By type: the message may carry a price that differs every time.
             problem = type(err).__name__
             if problem != self._export_price_problem:
@@ -1000,7 +1005,7 @@ class SBPCoordinator(DataUpdateCoordinator[SBPData]):
         if not curve:
             raise PriceParseError(f"{entity_id} has no current prices")
         if not all(math.isfinite(slot.price) for slot in curve):
-            raise ValueError(f"{entity_id} has a price that is not a number")
+            raise PriceImplausible(f"{entity_id} has a price that is not a finite number")
         self._check_price_currency(
             currency_from_attrs(attrs), entity_id, export_currency_issue_id(self.entry.entry_id)
         )

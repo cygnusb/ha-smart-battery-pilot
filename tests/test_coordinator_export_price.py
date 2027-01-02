@@ -124,6 +124,17 @@ def test_a_date_less_curve_means_today_while_a_slot_from_yesterday_runs():
     assert prices == [None, *(pytest.approx(price) for price in EXPORT_DAY[6:9])]
 
 
+def test_a_date_less_curve_means_today_when_the_import_slots_start_tomorrow():
+    tomorrow = MIDNIGHT + 24 * HOUR
+    slots = [
+        PriceSlot(start=tomorrow + i * HOUR, end=tomorrow + (i + 1) * HOUR, price=0.10)
+        for i in range(3)
+    ]
+    _, coord = _setup({"today": EXPORT_DAY, "tomorrow": [0.50, 0.60, 0.70] + [0.80] * 21})
+
+    assert coord._read_export_prices(slots, NOW) == pytest.approx([0.50, 0.60, 0.70])
+
+
 def test_naive_export_times_are_local_even_if_the_import_curve_is_in_utc():
     utc_start = NOON.astimezone(UTC)
     slots = [PriceSlot(start=utc_start, end=utc_start + HOUR, price=0.10)]
@@ -181,6 +192,36 @@ def test_a_new_reason_is_logged_again(caplog):
         _run(coord._async_update_data())
 
     assert sum("No export prices" in r.message for r in caplog.records) == 3
+
+
+@pytest.mark.parametrize("price", ["nan", "inf"])
+def test_a_price_that_is_no_number_is_another_reason_than_an_unparseable_one(price, caplog):
+    hass, coord = _setup(_attrs([*EXPORT_DAY[:23], "n/a"]))
+
+    with caplog.at_level(logging.WARNING):
+        _run(coord._async_update_data())
+        hass.states.set(EXPORT, 0.1, _attrs([*EXPORT_DAY[:23], price]))
+        _run(coord._async_update_data())
+
+    messages = [r.getMessage() for r in caplog.records if "No export prices" in r.message]
+    assert len(messages) == 2
+    assert "PriceImplausible" in messages[1]
+
+
+def test_a_failed_read_during_startup_is_warned_about_only_if_it_lasts(caplog):
+    hass, coord = _setup(_attrs(EXPORT_DAY), export_state="unavailable")
+    hass.is_running = False
+
+    with caplog.at_level(logging.DEBUG):
+        starting = _run(coord._async_update_data())
+        levels = [r.levelno for r in caplog.records if "xport prices" in r.getMessage()]
+        hass.is_running = True
+        _run(coord._async_update_data())
+
+    assert _export_prices(starting) == [None] * 12
+    assert levels == [logging.DEBUG]
+    warnings = [r for r in caplog.records if "No export prices" in r.message]
+    assert [r.levelno for r in warnings] == [logging.WARNING]
 
 
 def test_slots_past_the_export_curve_have_no_price():
