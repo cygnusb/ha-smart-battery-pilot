@@ -1127,6 +1127,18 @@ def test_an_unusable_export_price_entity_is_rejected(price_step, attributes, err
 
 
 @both_flows
+def test_two_unusable_price_entities_are_both_rejected_at_once(price_step):
+    hass = _FakeHass()
+    hass.states.set("sensor.price", {"totally": "unknown"})
+    hass.states.set("sensor.export_price", _past_price_attrs())
+    result = _run(price_step(hass)(dict(EXPORT_PRICES_INPUT)))
+    assert result["errors"] == {
+        CONF_PRICE_ENTITY: "unsupported_price_format",
+        CONF_EXPORT_PRICE_ENTITY: "no_future_prices",
+    }
+
+
+@both_flows
 def test_an_export_price_in_another_currency_is_pointed_out_once(price_step):
     hass = _FakeHass(currency="EUR")
     hass.states.set("sensor.price", _hourly_price_attrs())

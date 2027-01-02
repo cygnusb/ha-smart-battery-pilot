@@ -399,6 +399,8 @@ def _savings_coordinator():
         pytest.param(ACTION_AUTO, 1.0, 0.0, 0.0, 0.0, id="pv-stored-at-zero"),
         pytest.param(ACTION_AUTO, 1.0, 0.0, -0.05, 0.05, id="pv-stored-at-a-negative-price"),
         pytest.param(ACTION_AUTO, 1.0, 0.0, None, -0.08, id="pv-stored-without-a-price"),
+        pytest.param(ACTION_CHARGE, 1.0, 0.0, 0.10, -0.40, id="grid-charge-at-the-import-price"),
+        pytest.param(ACTION_AUTO, 0.0, 1.0, 0.10, 0.40, id="house-supplied-at-the-import-price"),
     ],
 )
 @pytest.mark.parametrize("minutes", [30, 0], ids=["interval", "same-instant"])
